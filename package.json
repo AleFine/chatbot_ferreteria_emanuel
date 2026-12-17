@@ -22,13 +22,16 @@
     "infra:down": "docker compose down",
     "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.js",
     "db:seed": "node --env-file-if-exists=.env scripts/db-seed.js",
-    "db:reset": "node --env-file-if-exists=.env scripts/db-reset.js"
+    "db:reset": "node --env-file-if-exists=.env scripts/db-reset.js",
+    "kb:index": "node --env-file-if-exists=.env scripts/kb-index.js",
+    "kb:eval": "node --env-file-if-exists=.env scripts/kb-eval.js"
   },
   "dependencies": {
     "@qdrant/js-client-rest": "^1.20.0",
     "express": "^5.3.0",
     "helmet": "^9.0.0",
     "mysql2": "^3.27.0",
+    "openai": "^7.77.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "zod": "^4.6.7"

@@ -38,9 +38,61 @@ describe('loadConfig', () => {
         user: 'ferreteria_app',
         password: 'db-password-value',
         connectionLimit: 5,
+        ssl: { mode: 'required', caPath: undefined },
       },
-      qdrant: { url: 'http://127.0.0.1:6333', apiKey: 'qdrant-key-value' },
+      qdrant: {
+        url: 'http://127.0.0.1:6333',
+        apiKey: 'qdrant-key-value',
+        collectionPrefix: '',
+      },
+      openai: { apiKey: undefined, timeoutMs: 30_000, maxRetries: 2 },
+      embeddings: { model: 'text-embedding-3-small', dimensions: 1536 },
+      knowledgeBase: {
+        faqs: { minScore: 0.4, limit: 3 },
+        products: { minScore: 0.4, limit: 5 },
+      },
     });
+  });
+
+  it('convierte las variables de OpenAI y de la base de conocimiento', () => {
+    const config = loadConfig({
+      ...validEnv,
+      QDRANT_COLLECTION_PREFIX: 'test_',
+      OPENAI_API_KEY: 'openai-key-value',
+      OPENAI_EMBEDDING_MODEL: 'text-embedding-3-large',
+      EMBEDDING_DIMENSIONS: '256',
+      OPENAI_TIMEOUT_MS: '5000',
+      OPENAI_MAX_RETRIES: '0',
+      KB_FAQ_MIN_SCORE: '0.55',
+      KB_FAQ_LIMIT: '2',
+      KB_PRODUCT_MIN_SCORE: '0.3',
+      KB_PRODUCT_LIMIT: '8',
+    });
+
+    expect(config.qdrant.collectionPrefix).toBe('test_');
+    expect(config.openai).toEqual({ apiKey: 'openai-key-value', timeoutMs: 5000, maxRetries: 0 });
+    expect(config.embeddings).toEqual({ model: 'text-embedding-3-large', dimensions: 256 });
+    expect(config.knowledgeBase).toEqual({
+      faqs: { minScore: 0.55, limit: 2 },
+      products: { minScore: 0.3, limit: 8 },
+    });
+  });
+
+  it.each(['', '   '])('trata OPENAI_API_KEY=%j como no definida', (value) => {
+    expect(loadConfig({ ...validEnv, OPENAI_API_KEY: value }).openai.apiKey).toBeUndefined();
+  });
+
+  it.each([
+    ['KB_FAQ_MIN_SCORE', '1.5'],
+    ['KB_PRODUCT_MIN_SCORE', '-0.1'],
+    ['KB_FAQ_LIMIT', '0'],
+    ['KB_PRODUCT_LIMIT', '21'],
+    ['EMBEDDING_DIMENSIONS', '0'],
+    ['OPENAI_MAX_RETRIES', '-1'],
+    ['OPENAI_TIMEOUT_MS', '10'],
+    ['QDRANT_COLLECTION_PREFIX', 'test prefijo'],
+  ])('rechaza %s=%s', (name, value) => {
+    expect(() => loadConfig({ ...validEnv, [name]: value })).toThrow(new RegExp(name));
   });
 
   it('aplica valores por defecto a las variables opcionales', () => {
@@ -74,6 +126,20 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...validEnv, EXPOSE_ERROR_STACK: value }).exposeErrorStack).toBe(expected);
   });
 
+  it('lee el modo TLS de MySQL y la ruta de la CA', () => {
+    const config = loadConfig({
+      ...validEnv,
+      DB_SSL_MODE: 'verify_identity',
+      DB_SSL_CA: '/certs/ca.pem',
+    });
+
+    expect(config.db.ssl).toEqual({ mode: 'verify_identity', caPath: '/certs/ca.pem' });
+  });
+
+  it('rechaza modos TLS de MySQL desconocidos', () => {
+    expect(() => loadConfig({ ...validEnv, DB_SSL_MODE: 'preferred' })).toThrow(/DB_SSL_MODE/);
+  });
+
   it('rechaza valores de EXPOSE_ERROR_STACK que no sean true o false', () => {
     expect(() => loadConfig({ ...validEnv, EXPOSE_ERROR_STACK: 'yes' })).toThrow(
       /EXPOSE_ERROR_STACK/,
@@ -95,6 +161,11 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.db)).toBe(true);
     expect(Object.isFrozen(config.qdrant)).toBe(true);
+    expect(Object.isFrozen(config.openai)).toBe(true);
+    expect(Object.isFrozen(config.embeddings)).toBe(true);
+    expect(Object.isFrozen(config.knowledgeBase)).toBe(true);
+    expect(Object.isFrozen(config.knowledgeBase.faqs)).toBe(true);
+    expect(Object.isFrozen(config.knowledgeBase.products)).toBe(true);
   });
 
   it('lista las variables faltantes', () => {
@@ -110,6 +181,8 @@ describe('loadConfig', () => {
       PORT: 'puerto-secreto',
       NODE_ENV: 'entorno-secreto',
       QDRANT_URL: 'ftp://host-secreto',
+      OPENAI_API_KEY: 'openai-key-value',
+      KB_FAQ_LIMIT: 'limite-secreto',
     };
 
     let error;
@@ -123,7 +196,8 @@ describe('loadConfig', () => {
     expect(error.message).toMatch(/PORT/);
     expect(error.message).toMatch(/NODE_ENV/);
     expect(error.message).toMatch(/QDRANT_URL/);
-    expect(error.message).not.toMatch(/puerto-secreto|entorno-secreto|host-secreto/);
-    expect(error.message).not.toMatch(/db-password-value|qdrant-key-value/);
+    expect(error.message).toMatch(/KB_FAQ_LIMIT/);
+    expect(error.message).not.toMatch(/puerto-secreto|entorno-secreto|host-secreto|limite-secreto/);
+    expect(error.message).not.toMatch(/db-password-value|qdrant-key-value|openai-key-value/);
   });
 });

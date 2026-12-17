@@ -4,6 +4,18 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
 
+// Una cadena vacía equivale a no definir la variable.
+const optionalStringSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || undefined);
+
+// Similitud coseno mínima para aceptar un resultado de búsqueda.
+const minScoreSchema = z.coerce.number().min(0).max(1);
+
+const resultLimitSchema = z.coerce.number().int().min(1).max(20);
+
 // Acepta booleano, número de saltos o lista de direcciones/subredes de confianza.
 const trustProxySchema = z
   .string()
@@ -32,8 +44,24 @@ const envSchema = z.object({
   DB_USER: z.string().trim().min(1),
   DB_PASSWORD: z.string().min(1),
   DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  DB_SSL_MODE: z.enum(['disabled', 'required', 'verify_identity']).default('required'),
+  DB_SSL_CA: optionalStringSchema,
   QDRANT_URL: z.url({ protocol: /^https?$/ }),
   QDRANT_API_KEY: z.string().min(1),
+  QDRANT_COLLECTION_PREFIX: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]*$/, 'Solo se permiten letras, números, "_" y "-"')
+    .default(''),
+  OPENAI_API_KEY: optionalStringSchema,
+  OPENAI_EMBEDDING_MODEL: z.string().trim().min(1).default('text-embedding-3-small'),
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(3072).default(1536),
+  OPENAI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+  OPENAI_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(2),
+  KB_FAQ_MIN_SCORE: minScoreSchema.default(0.4),
+  KB_FAQ_LIMIT: resultLimitSchema.default(3),
+  KB_PRODUCT_MIN_SCORE: minScoreSchema.default(0.4),
+  KB_PRODUCT_LIMIT: resultLimitSchema.default(5),
 });
 
 // Describe cada problema por nombre de variable sin incluir su valor.
@@ -66,10 +94,28 @@ export function loadConfig(env = process.env) {
       user: vars.DB_USER,
       password: vars.DB_PASSWORD,
       connectionLimit: vars.DB_CONNECTION_LIMIT,
+      ssl: Object.freeze({ mode: vars.DB_SSL_MODE, caPath: vars.DB_SSL_CA }),
     }),
     qdrant: Object.freeze({
       url: vars.QDRANT_URL,
       apiKey: vars.QDRANT_API_KEY,
+      collectionPrefix: vars.QDRANT_COLLECTION_PREFIX,
+    }),
+    openai: Object.freeze({
+      apiKey: vars.OPENAI_API_KEY,
+      timeoutMs: vars.OPENAI_TIMEOUT_MS,
+      maxRetries: vars.OPENAI_MAX_RETRIES,
+    }),
+    embeddings: Object.freeze({
+      model: vars.OPENAI_EMBEDDING_MODEL,
+      dimensions: vars.EMBEDDING_DIMENSIONS,
+    }),
+    knowledgeBase: Object.freeze({
+      faqs: Object.freeze({ minScore: vars.KB_FAQ_MIN_SCORE, limit: vars.KB_FAQ_LIMIT }),
+      products: Object.freeze({
+        minScore: vars.KB_PRODUCT_MIN_SCORE,
+        limit: vars.KB_PRODUCT_LIMIT,
+      }),
     }),
   });
 }

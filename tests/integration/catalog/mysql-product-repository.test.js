@@ -21,6 +21,7 @@ describe('createMysqlProductRepository', () => {
       sku: 'CEM-PORTLAND-I-42KG',
       name: 'Cemento Portland Tipo I (Bolsa 42.5 kg)',
       description: 'Cemento de alta resistencia ideal para estructuras, muros y pisos.',
+      searchTerms: expect.stringContaining('bolsa de cemento'),
       unit: 'bolsa',
       priceCents: 2850,
       stock: 10,
@@ -48,6 +49,12 @@ describe('createMysqlProductRepository', () => {
     }
 
     expect((await findBySku('LLA-STILLSON-14')).isActive).toBe(true);
+  });
+
+  it('todos los productos del seed tienen términos de búsqueda', async () => {
+    const all = await products.findAll({ onlyActive: false });
+
+    expect(all.every((product) => product.searchTerms.length > 0)).toBe(true);
   });
 
   it('findById devuelve el producto o null si no existe', async () => {

@@ -1,6 +1,6 @@
 import { decimalToCents } from '../../../shared/money.js';
 
-const PRODUCT_COLUMNS = 'id, sku, name, description, unit, price, stock, is_active';
+const PRODUCT_COLUMNS = 'id, sku, name, description, search_terms, unit, price, stock, is_active';
 
 export function mapProductRow(row) {
   return {
@@ -8,6 +8,7 @@ export function mapProductRow(row) {
     sku: row.sku,
     name: row.name,
     description: row.description,
+    searchTerms: row.search_terms,
     unit: row.unit,
     priceCents: decimalToCents(row.price),
     stock: row.stock,

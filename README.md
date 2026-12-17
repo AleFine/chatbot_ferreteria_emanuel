@@ -32,12 +32,14 @@ La API queda disponible en `http://localhost:3000`.
 | `npm run format:check`     | Verifica el formato sin modificar archivos               |
 | `npm test`                 | Ejecuta las pruebas unitarias y HTTP una vez             |
 | `npm run test:watch`       | Ejecuta las pruebas unitarias y HTTP en modo observación |
-| `npm run test:integration` | Ejecuta las pruebas de integración contra MySQL          |
+| `npm run test:integration` | Ejecuta las pruebas de integración contra MySQL y Qdrant |
 | `npm run infra:up`         | Levanta MySQL y Qdrant con Docker Compose                |
 | `npm run infra:down`       | Detiene los contenedores (los volúmenes se conservan)    |
 | `npm run db:migrate`       | Aplica las migraciones pendientes                        |
 | `npm run db:seed`          | Carga o actualiza los datos iniciales                    |
 | `npm run db:reset`         | Elimina todas las tablas, migra y carga los datos        |
+| `npm run kb:index`         | Indexa las FAQ y los productos en Qdrant                 |
+| `npm run kb:eval`          | Mide la precisión de la búsqueda semántica               |
 
 ## Base de datos
 
@@ -67,6 +69,56 @@ docker compose down
 docker volume rm ferreteria_mysql-data
 npm run infra:up
 ```
+
+## Base de conocimiento
+
+La búsqueda semántica usa embeddings de OpenAI guardados en dos colecciones de Qdrant:
+
+- `faq_knowledge`: las preguntas frecuentes (pregunta y respuesta), para consultas sobre horarios, pagos, delivery y dudas técnicas.
+- `product_catalog`: los productos activos (nombre, descripción y `search_terms`). Qdrant solo guarda el id y el nombre; el precio y el stock se leen siempre de MySQL.
+
+La columna `search_terms` de `products` recoge sinónimos y usos con los que los clientes piden cada producto ("fierro de media", "foco ahorrador", "algo para medir").
+
+La API arranca sin `OPENAI_API_KEY`; solo fallan, con un mensaje claro, las operaciones que necesitan embeddings.
+
+### Indexación
+
+```bash
+npm run kb:index                        # FAQ y productos
+npm run kb:index -- --only=products     # solo una colección: faqs | products
+npm run kb:index -- --force             # vuelve a embeber todo
+```
+
+Crea las colecciones si no existen y es idempotente: cada punto guarda un `content_hash` del texto embebido, sus datos y el modelo, y solo se vuelve a embeber lo que cambió. Elimina los puntos de FAQ borradas o de productos inactivos. Al terminar informa cuántos documentos se indexaron, cuántos no cambiaron y cuántos se eliminaron.
+
+Si cambias `EMBEDDING_DIMENSIONS`, elimina las colecciones antes de indexar: el comando falla si encuentra una colección con otra dimensión.
+
+### Evaluación
+
+```bash
+npm run kb:eval
+```
+
+Envía a OpenAI una lista de consultas coloquiales con la FAQ o el SKU esperado y muestra, por cada una, el primer resultado, su score y si acierta con y sin el umbral configurado. Sirve para calibrar `KB_FAQ_MIN_SCORE` y `KB_PRODUCT_MIN_SCORE`. Requiere haber ejecutado `kb:index`.
+
+Ambos comandos requieren `OPENAI_API_KEY` y terminan con error si falta.
+
+### Variables
+
+| Variable                   | Por defecto              | Descripción                                                 |
+| -------------------------- | ------------------------ | ----------------------------------------------------------- |
+| `OPENAI_API_KEY`           | (vacía)                  | Clave de la API de OpenAI                                   |
+| `OPENAI_EMBEDDING_MODEL`   | `text-embedding-3-small` | Modelo de embeddings                                        |
+| `EMBEDDING_DIMENSIONS`     | `1536`                   | Dimensión de los vectores y de las colecciones              |
+| `OPENAI_TIMEOUT_MS`        | `30000`                  | Tiempo máximo por solicitud a OpenAI                        |
+| `OPENAI_MAX_RETRIES`       | `2`                      | Reintentos ante fallos temporales de OpenAI                 |
+| `KB_FAQ_MIN_SCORE`         | `0.40`                   | Similitud coseno mínima para devolver una FAQ               |
+| `KB_PRODUCT_MIN_SCORE`     | `0.40`                   | Similitud coseno mínima para devolver un producto           |
+| `KB_FAQ_LIMIT`             | `3`                      | Máximo de FAQ por búsqueda                                  |
+| `KB_PRODUCT_LIMIT`         | `5`                      | Máximo de productos por búsqueda                            |
+| `QDRANT_COLLECTION_PREFIX` | (vacío)                  | Prefijo de las colecciones, p. ej. para aislar otro entorno |
+
+Las pruebas de integración usan un embedder determinista local y colecciones con un prefijo `test_` propio de cada ejecución, que se eliminan al terminar; no llaman a OpenAI.
 
 ## Endpoints de salud
 

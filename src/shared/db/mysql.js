@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
 
-function connectionOptions({ host, port, name, user, password }) {
+// required cifra sin validar el certificado; verify_identity valida la CA y el nombre del host.
+export function sslOptions({ mode = 'required', caPath } = {}) {
+  if (mode === 'disabled') return undefined;
+  if (mode === 'required') return { rejectUnauthorized: false };
+  const verified = { rejectUnauthorized: true, verifyIdentity: true };
+  return caPath ? { ...verified, ca: readFileSync(caPath, 'utf8') } : verified;
+}
+
+function connectionOptions({ host, port, name, user, password, ssl }) {
   return {
     host,
     port,
@@ -11,6 +20,7 @@ function connectionOptions({ host, port, name, user, password }) {
     charset: 'utf8mb4_0900_ai_ci',
     timezone: 'Z',
     connectTimeout: 10_000,
+    ssl: sslOptions(ssl),
   };
 }
 

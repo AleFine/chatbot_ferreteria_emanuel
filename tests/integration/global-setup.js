@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { loadConfig } from '../../src/config/env.js';
 import {
@@ -6,6 +7,7 @@ import {
   seed,
   withMigrationConnection,
 } from '../../src/shared/db/migrator.js';
+import { createQdrantClient } from '../../src/shared/vector/qdrant.js';
 
 const ENV_FILE = path.resolve(import.meta.dirname, '../../.env');
 
@@ -17,7 +19,15 @@ function loadEnvFileIfExists() {
   }
 }
 
+async function deleteCollectionsWithPrefix(client, prefix) {
+  const { collections } = await client.getCollections();
+  for (const { name } of collections.filter((collection) => collection.name.startsWith(prefix))) {
+    await client.deleteCollection(name);
+  }
+}
+
 // Reinicia la base de datos de pruebas con migraciones y seeds, y comparte su configuración.
+// Las colecciones de Qdrant de cada ejecución llevan un prefijo propio y se eliminan al terminar.
 export default async function setup(project) {
   loadEnvFileIfExists();
 
@@ -31,12 +41,16 @@ export default async function setup(project) {
     );
   }
 
-  const { db } = loadConfig({ ...process.env, DB_NAME: testDbName });
+  const { db, qdrant } = loadConfig({ ...process.env, DB_NAME: testDbName });
   await withMigrationConnection(db, async (connection) => {
     await dropAllTables(connection, db.name);
     await migrate(connection);
     await seed(connection);
   });
 
+  const collectionPrefix = `test_${randomBytes(4).toString('hex')}_`;
   project.provide('dbConfig', { ...db });
+  project.provide('qdrantConfig', { url: qdrant.url, apiKey: qdrant.apiKey, collectionPrefix });
+
+  return () => deleteCollectionsWithPrefix(createQdrantClient(qdrant), collectionPrefix);
 }
