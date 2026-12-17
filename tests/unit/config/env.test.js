@@ -47,6 +47,8 @@ describe('loadConfig', () => {
       },
       openai: { apiKey: undefined, timeoutMs: 30_000, maxRetries: 2 },
       embeddings: { model: 'text-embedding-3-small', dimensions: 1536 },
+      languageModel: { model: 'gpt-6-luna', reasoningEffort: 'low', maxOutputTokens: 2048 },
+      assistant: { maxToolRounds: 4, contextWindowMessages: 20, conversationIdleHours: 24 },
       knowledgeBase: {
         faqs: { minScore: 0.4, limit: 3 },
         products: { minScore: 0.4, limit: 5 },
@@ -78,6 +80,29 @@ describe('loadConfig', () => {
     });
   });
 
+  it('convierte las variables del modelo conversacional y del asistente', () => {
+    const config = loadConfig({
+      ...validEnv,
+      OPENAI_MODEL: 'gpt-6-sol',
+      OPENAI_REASONING_EFFORT: 'medium',
+      AGENT_MAX_OUTPUT_TOKENS: '4096',
+      AGENT_MAX_TOOL_ROUNDS: '6',
+      CONTEXT_WINDOW_MESSAGES: '30',
+      CONVERSATION_IDLE_HOURS: '0.5',
+    });
+
+    expect(config.languageModel).toEqual({
+      model: 'gpt-6-sol',
+      reasoningEffort: 'medium',
+      maxOutputTokens: 4096,
+    });
+    expect(config.assistant).toEqual({
+      maxToolRounds: 6,
+      contextWindowMessages: 30,
+      conversationIdleHours: 0.5,
+    });
+  });
+
   it.each(['', '   '])('trata OPENAI_API_KEY=%j como no definida', (value) => {
     expect(loadConfig({ ...validEnv, OPENAI_API_KEY: value }).openai.apiKey).toBeUndefined();
   });
@@ -91,6 +116,13 @@ describe('loadConfig', () => {
     ['OPENAI_MAX_RETRIES', '-1'],
     ['OPENAI_TIMEOUT_MS', '10'],
     ['QDRANT_COLLECTION_PREFIX', 'test prefijo'],
+    ['OPENAI_REASONING_EFFORT', 'extremo'],
+    ['AGENT_MAX_TOOL_ROUNDS', '0'],
+    ['AGENT_MAX_TOOL_ROUNDS', '11'],
+    ['AGENT_MAX_OUTPUT_TOKENS', '100'],
+    ['CONTEXT_WINDOW_MESSAGES', '1'],
+    ['CONVERSATION_IDLE_HOURS', '0'],
+    ['OPENAI_MODEL', '  '],
   ])('rechaza %s=%s', (name, value) => {
     expect(() => loadConfig({ ...validEnv, [name]: value })).toThrow(new RegExp(name));
   });
@@ -163,6 +195,8 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config.qdrant)).toBe(true);
     expect(Object.isFrozen(config.openai)).toBe(true);
     expect(Object.isFrozen(config.embeddings)).toBe(true);
+    expect(Object.isFrozen(config.languageModel)).toBe(true);
+    expect(Object.isFrozen(config.assistant)).toBe(true);
     expect(Object.isFrozen(config.knowledgeBase)).toBe(true);
     expect(Object.isFrozen(config.knowledgeBase.faqs)).toBe(true);
     expect(Object.isFrozen(config.knowledgeBase.products)).toBe(true);

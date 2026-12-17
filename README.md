@@ -40,6 +40,7 @@ La API queda disponible en `http://localhost:3000`.
 | `npm run db:reset`         | Elimina todas las tablas, migra y carga los datos        |
 | `npm run kb:index`         | Indexa las FAQ y los productos en Qdrant                 |
 | `npm run kb:eval`          | Mide la precisión de la búsqueda semántica               |
+| `npm run chat`             | Abre un chat local con el asistente                      |
 
 ## Base de datos
 
@@ -119,6 +120,54 @@ Ambos comandos requieren `OPENAI_API_KEY` y terminan con error si falta.
 | `QDRANT_COLLECTION_PREFIX` | (vacío)                  | Prefijo de las colecciones, p. ej. para aislar otro entorno |
 
 Las pruebas de integración usan un embedder determinista local y colecciones con un prefijo `test_` propio de cada ejecución, que se eliminan al terminar; no llaman a OpenAI.
+
+## Asistente conversacional
+
+El asistente usa la Responses API de OpenAI con function calling: el modelo decide en cada mensaje si necesita datos de la tienda y qué herramienta consultar, sin menús ni clasificadores previos.
+
+| Herramienta                 | Cuándo la usa el modelo                                                      |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `search_knowledge_base`     | Horarios, feriados, entregas, pagos, políticas y dudas técnicas              |
+| `search_products`           | Existencia, precio, stock y disponibilidad de un producto (una por producto) |
+| `register_pending_question` | La consulta es sobre la ferretería pero no hay información para responderla  |
+
+Cada mensaje entrante pasa por `HandleIncomingMessage`:
+
+1. Identifica o crea al cliente y descarta los mensajes repetidos del canal por su identificador.
+2. Reutiliza la conversación activa o abre una nueva si superó `CONVERSATION_IDLE_HOURS` sin actividad.
+3. Si es el primer contacto y el cliente solo saluda, responde "Hola, ¿en qué puedo ayudarte hoy?" sin llamar al modelo; si trae una consulta, envía el saludo y luego la respuesta.
+4. Envía al modelo el prompt de sistema, los últimos `CONTEXT_WINDOW_MESSAGES` mensajes (con las consultas a herramientas de turnos anteriores resumidas), el contexto de la sesión (fecha y hora de Lima, estado de la tienda y datos del cliente) y el mensaje actual.
+5. Ejecuta en paralelo las herramientas que pida el modelo, hasta `AGENT_MAX_TOOL_ROUNDS` rondas, y guarda en una transacción las respuestas y una fila por cada llamada a herramienta.
+
+Los mensajes de un mismo cliente se procesan de a uno. Si OpenAI falla o se supera el máximo de rondas, el cliente recibe un mensaje de contingencia y la conversación queda consistente. El prompt de sistema está en `src/modules/assistant/prompts/` y tiene una versión propia.
+
+### Chat local
+
+```bash
+npm run chat                    # usuario fijo de la CLI
+npm run chat -- --new           # usuario nuevo, para probar el primer contacto
+npm run chat -- --user=ana      # usuario indicado
+npm run chat -- --new --debug   # muestra las herramientas usadas y los tokens
+```
+
+Escribe `/salir` para terminar. También acepta mensajes por tubería, uno por línea:
+
+```bash
+printf 'hola\n¿abren el domingo?\n' | npm run chat -- --new --debug
+```
+
+Usa el `HandleIncomingMessage` real con el canal `cli` y requiere `OPENAI_API_KEY`, MySQL y Qdrant con las colecciones indexadas. Sin `OPENAI_API_KEY` la API arranca igual y el asistente responde con el mensaje de contingencia.
+
+### Variables del asistente
+
+| Variable                  | Por defecto  | Descripción                                                      |
+| ------------------------- | ------------ | ---------------------------------------------------------------- |
+| `OPENAI_MODEL`            | `gpt-6-luna` | Modelo conversacional                                            |
+| `OPENAI_REASONING_EFFORT` | `low`        | Esfuerzo de razonamiento: `none` a `max`                         |
+| `AGENT_MAX_TOOL_ROUNDS`   | `4`          | Rondas de herramientas por mensaje antes de la contingencia      |
+| `AGENT_MAX_OUTPUT_TOKENS` | `2048`       | Tope de tokens por respuesta del modelo, razonamiento incluido   |
+| `CONTEXT_WINDOW_MESSAGES` | `20`         | Mensajes recientes que recibe el modelo                          |
+| `CONVERSATION_IDLE_HOURS` | `24`         | Horas de inactividad tras las que se abre una conversación nueva |
 
 ## Endpoints de salud
 

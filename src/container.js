@@ -1,3 +1,6 @@
+import { createHandleIncomingMessage } from './modules/assistant/application/handle-incoming-message.js';
+import { createRunAgent } from './modules/assistant/application/run-agent.js';
+import { createAssistantToolRegistry } from './modules/assistant/tools/index.js';
 import { createIndexProducts } from './modules/catalog/application/index-products.js';
 import { createSearchProducts } from './modules/catalog/application/search-products.js';
 import { createMysqlProductRepository } from './modules/catalog/infrastructure/mysql-product-repository.js';
@@ -12,7 +15,10 @@ import { createQdrantFaqIndex } from './modules/knowledge/infrastructure/qdrant-
 import { createMysqlPendingQuestionRepository } from './modules/support/infrastructure/mysql-pending-question-repository.js';
 import { createOpenAIClientProvider } from './shared/ai/openai-client.js';
 import { createOpenAIEmbedder } from './shared/ai/openai-embedder.js';
+import { createOpenAILanguageModel } from './shared/ai/openai-language-model.js';
+import { createKeyedQueue } from './shared/concurrency/keyed-queue.js';
 import { createMysqlPool, pingMysql } from './shared/db/mysql.js';
+import { withTransaction } from './shared/db/transaction.js';
 import { createLogger } from './shared/logger.js';
 import { createQdrantClient, pingQdrant } from './shared/vector/qdrant.js';
 
@@ -23,6 +29,10 @@ export function buildContainer(config) {
   const qdrantClient = createQdrantClient(config.qdrant);
   const getOpenAIClient = createOpenAIClientProvider(config.openai);
   const embedder = createOpenAIEmbedder({ getClient: getOpenAIClient, ...config.embeddings });
+  const languageModel = createOpenAILanguageModel({
+    getClient: getOpenAIClient,
+    ...config.languageModel,
+  });
 
   const repositories = {
     products: createMysqlProductRepository(mysqlPool),
@@ -67,6 +77,40 @@ export function buildContainer(config) {
     }),
   };
 
+  const toolRegistry = createAssistantToolRegistry({
+    searchKnowledgeBase: useCases.searchKnowledgeBase,
+    searchProducts: useCases.searchProducts,
+    pendingQuestionRepository: repositories.pendingQuestions,
+  });
+
+  // Repositorios ligados a una conexión con una transacción abierta.
+  function runInTransaction(work) {
+    return withTransaction(mysqlPool, (connection) =>
+      work({
+        messages: createMysqlMessageRepository(connection),
+        conversations: createMysqlConversationRepository(connection),
+      }),
+    );
+  }
+
+  useCases.handleIncomingMessage = createHandleIncomingMessage({
+    customers: repositories.customers,
+    conversations: repositories.conversations,
+    messages: repositories.messages,
+    runInTransaction,
+    runAgent: createRunAgent({
+      languageModel,
+      toolRegistry,
+      maxToolRounds: config.assistant.maxToolRounds,
+      logger,
+    }),
+    toolRegistry,
+    queue: createKeyedQueue(),
+    contextWindowMessages: config.assistant.contextWindowMessages,
+    conversationIdleHours: config.assistant.conversationIdleHours,
+    logger,
+  });
+
   const healthChecks = [
     { name: 'mysql', check: () => pingMysql(mysqlPool) },
     { name: 'qdrant', check: () => pingQdrant(qdrantClient) },
@@ -87,6 +131,8 @@ export function buildContainer(config) {
     qdrantClient,
     getOpenAIClient,
     embedder,
+    languageModel,
+    toolRegistry,
     repositories,
     vectorIndexes,
     useCases,

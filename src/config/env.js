@@ -16,6 +16,8 @@ const minScoreSchema = z.coerce.number().min(0).max(1);
 
 const resultLimitSchema = z.coerce.number().int().min(1).max(20);
 
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
 // Acepta booleano, número de saltos o lista de direcciones/subredes de confianza.
 const trustProxySchema = z
   .string()
@@ -58,6 +60,12 @@ const envSchema = z.object({
   EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(3072).default(1536),
   OPENAI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
   OPENAI_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(2),
+  OPENAI_MODEL: z.string().trim().min(1).default('gpt-6-luna'),
+  OPENAI_REASONING_EFFORT: z.enum(REASONING_EFFORTS).default('low'),
+  AGENT_MAX_TOOL_ROUNDS: z.coerce.number().int().min(1).max(10).default(4),
+  AGENT_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_000).default(2048),
+  CONTEXT_WINDOW_MESSAGES: z.coerce.number().int().min(2).max(100).default(20),
+  CONVERSATION_IDLE_HOURS: z.coerce.number().positive().max(720).default(24),
   KB_FAQ_MIN_SCORE: minScoreSchema.default(0.4),
   KB_FAQ_LIMIT: resultLimitSchema.default(3),
   KB_PRODUCT_MIN_SCORE: minScoreSchema.default(0.4),
@@ -109,6 +117,16 @@ export function loadConfig(env = process.env) {
     embeddings: Object.freeze({
       model: vars.OPENAI_EMBEDDING_MODEL,
       dimensions: vars.EMBEDDING_DIMENSIONS,
+    }),
+    languageModel: Object.freeze({
+      model: vars.OPENAI_MODEL,
+      reasoningEffort: vars.OPENAI_REASONING_EFFORT,
+      maxOutputTokens: vars.AGENT_MAX_OUTPUT_TOKENS,
+    }),
+    assistant: Object.freeze({
+      maxToolRounds: vars.AGENT_MAX_TOOL_ROUNDS,
+      contextWindowMessages: vars.CONTEXT_WINDOW_MESSAGES,
+      conversationIdleHours: vars.CONVERSATION_IDLE_HOURS,
     }),
     knowledgeBase: Object.freeze({
       faqs: Object.freeze({ minScore: vars.KB_FAQ_MIN_SCORE, limit: vars.KB_FAQ_LIMIT }),
