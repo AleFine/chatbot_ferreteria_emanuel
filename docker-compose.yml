@@ -7,15 +7,20 @@ services:
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
+      # Las marcas de tiempo por defecto se generan en UTC, igual que las lee la aplicación.
+      - --default-time-zone=+00:00
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Define DB_ROOT_PASSWORD en .env}
       MYSQL_DATABASE: ${DB_NAME:?Define DB_NAME en .env}
       MYSQL_USER: ${DB_USER:?Define DB_USER en .env}
       MYSQL_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+      DB_TEST_NAME: ${DB_TEST_NAME:?Define DB_TEST_NAME en .env}
     ports:
       - '127.0.0.1:${DB_PORT:-3306}:3306'
     volumes:
       - mysql-data:/var/lib/mysql
+      # Los scripts de inicio solo se ejecutan cuando el volumen de datos está vacío.
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
     # mysqladmin ping devuelve 0 si el servidor responde, aun cuando rechaza las credenciales.
     healthcheck:
       test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '--silent']
