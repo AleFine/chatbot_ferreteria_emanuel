@@ -54,6 +54,27 @@ describe('createMysqlProductRepository', () => {
     expect(db.calls[0].params).toEqual([1, 3]);
   });
 
+  it('findByIdsForUpdate bloquea las filas en orden ascendente de id', async () => {
+    const db = createFakeExecutor(() => [row]);
+
+    await createMysqlProductRepository(db).findByIdsForUpdate([5, 1, 5]);
+
+    expect(db.calls[0].sql).toMatch(/WHERE id IN \(\?, \?\) ORDER BY id FOR UPDATE$/);
+    expect(db.calls[0].params).toEqual([1, 5]);
+  });
+
+  it('decrementStock descuenta solo si el stock alcanza', async () => {
+    const db = createFakeExecutor((sql, params) => ({ affectedRows: params[0] <= 3 ? 1 : 0 }));
+    const repository = createMysqlProductRepository(db);
+
+    await expect(repository.decrementStock(7, 3)).resolves.toBe(true);
+    await expect(repository.decrementStock(7, 4)).resolves.toBe(false);
+    expect(db.calls[0]).toEqual({
+      sql: 'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+      params: [3, 7, 3],
+    });
+  });
+
   it('findAll filtra por productos activos salvo que se indique lo contrario', async () => {
     const db = createFakeExecutor(() => []);
     const repository = createMysqlProductRepository(db);

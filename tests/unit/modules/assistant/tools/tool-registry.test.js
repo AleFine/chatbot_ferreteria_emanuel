@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { createAssistantToolRegistry } from '../../../../../src/modules/assistant/tools/index.js';
-import { createToolRegistry } from '../../../../../src/modules/assistant/tools/tool-registry.js';
+import {
+  createToolRegistry,
+  ToolRejectionError,
+} from '../../../../../src/modules/assistant/tools/tool-registry.js';
 import { ValidationError } from '../../../../../src/shared/errors/index.js';
 
 function echoTool(overrides = {}) {
@@ -98,6 +101,45 @@ describe('createToolRegistry', () => {
     });
   });
 
+  it('incluye los detalles de una ValidationError para que el modelo sepa qué corregir', async () => {
+    const details = [
+      { path: 'items.0.quantity', message: 'La cantidad máxima por producto es 100' },
+    ];
+    const registry = createToolRegistry([
+      echoTool({
+        execute: async () => {
+          throw new ValidationError('Los productos del pedido no son válidos', { details });
+        },
+      }),
+    ]);
+
+    const outcome = await registry.invoke({ name: 'echo', arguments: '{"text":"a"}' }, {});
+
+    expect(outcome.error).toEqual({
+      code: 'INVALID_ARGUMENTS',
+      message: 'Los productos del pedido no son válidos',
+      details,
+    });
+  });
+
+  it('entrega al modelo el código, el mensaje y los detalles de un rechazo previsto', async () => {
+    const registry = createToolRegistry([
+      echoTool({
+        execute: async () => {
+          throw new ToolRejectionError('INSUFFICIENT_STOCK', 'No hay stock', { items: [1] });
+        },
+      }),
+    ]);
+
+    const outcome = await registry.invoke({ name: 'echo', arguments: '{"text":"a"}' }, {});
+
+    expect(outcome).toEqual({
+      arguments: { text: 'a' },
+      error: { code: 'INSUFFICIENT_STOCK', message: 'No hay stock', details: { items: [1] } },
+      cause: undefined,
+    });
+  });
+
   it('oculta al modelo el detalle de los demás errores y conserva la causa para el log', async () => {
     const cause = new Error('connect ECONNREFUSED 127.0.0.1:6333');
     const registry = createToolRegistry([
@@ -154,6 +196,8 @@ describe('createAssistantToolRegistry', () => {
   const registry = createAssistantToolRegistry({
     searchKnowledgeBase: async () => [],
     searchProducts: async () => [],
+    checkAvailability: async () => ({}),
+    createOrder: async () => ({}),
     pendingQuestionRepository: { create: async () => ({ id: 1 }) },
   });
 
@@ -161,6 +205,8 @@ describe('createAssistantToolRegistry', () => {
     expect(registry.definitions.map((definition) => definition.name)).toEqual([
       'search_knowledge_base',
       'search_products',
+      'check_availability',
+      'create_order',
       'register_pending_question',
     ]);
   });

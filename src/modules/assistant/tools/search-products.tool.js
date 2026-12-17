@@ -16,6 +16,7 @@ export function createSearchProductsTool({ searchProducts }) {
       'Busca productos en el catálogo de Ferretería Emanuel y devuelve, de cada coincidencia, su id, nombre, unidad de venta, precio, stock y disponibilidad actuales.',
       'Úsala siempre que el cliente pregunte si vendemos algo, por precios, stock o disponibilidad, o describa una necesidad que se resuelve con un producto.',
       'Haz una llamada por cada producto distinto que pida el cliente.',
+      'En un pedido, usa los ids que devuelve para check_availability y create_order.',
       'No la uses para horarios, pagos, entregas ni dudas técnicas generales (para eso está search_knowledge_base).',
       'Los resultados pueden incluir productos parecidos que no son lo pedido: usa solo los que correspondan.',
       'Si no devuelve productos, ese producto no está en el catálogo: nunca inventes productos, precios ni stock.',

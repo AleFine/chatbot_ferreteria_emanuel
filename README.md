@@ -129,6 +129,8 @@ El asistente usa la Responses API de OpenAI con function calling: el modelo deci
 | --------------------------- | ---------------------------------------------------------------------------- |
 | `search_knowledge_base`     | Horarios, feriados, entregas, pagos, políticas y dudas técnicas              |
 | `search_products`           | Existencia, precio, stock y disponibilidad de un producto (una por producto) |
+| `check_availability`        | Verificar stock y montos de un pedido, y cada vez que cambia la lista        |
+| `create_order`              | Registrar el pedido cuando el cliente confirma explícitamente el resumen     |
 | `register_pending_question` | La consulta es sobre la ferretería pero no hay información para responderla  |
 
 Cada mensaje entrante pasa por `HandleIncomingMessage`:
@@ -140,6 +142,36 @@ Cada mensaje entrante pasa por `HandleIncomingMessage`:
 5. Ejecuta en paralelo las herramientas que pida el modelo, hasta `AGENT_MAX_TOOL_ROUNDS` rondas, y guarda en una transacción las respuestas y una fila por cada llamada a herramienta.
 
 Los mensajes de un mismo cliente se procesan de a uno. Si OpenAI falla o se supera el máximo de rondas, el cliente recibe un mensaje de contingencia y la conversación queda consistente. El prompt de sistema está en `src/modules/assistant/prompts/` y tiene una versión propia.
+
+### Pedidos
+
+El cliente puede pedir varios productos en lenguaje natural, sin menús. El prompt describe el flujo como etapas y el modelo decide qué herramienta usar en cada una:
+
+1. Identifica productos y cantidades; si falta una cantidad, la pregunta.
+2. Obtiene los ids con `search_products` y nunca los inventa.
+3. Verifica stock y montos con `check_availability`, y vuelve a hacerlo cada vez que el cliente agrega, quita o cambia algo.
+4. Presenta el resumen (una línea por producto con precio unitario y subtotal, y el total) copiado de la herramienta. Si falta stock, ofrece la cantidad disponible o quitar el producto.
+5. Pide nombre completo, celular y dirección de entrega, solo los que falten. Si el cliente ya tiene datos guardados, los propone para que los confirme o corrija.
+6. Muestra la confirmación final y espera un "sí" explícito.
+7. Registra el pedido con `create_order`.
+8. Informa el código, el total y los métodos de pago; si la tienda está cerrada, avisa que se atenderá en el siguiente horario hábil.
+
+El módulo `src/modules/orders/` concentra las reglas:
+
+- Validaciones: celular peruano de 9 dígitos que empieza en 9 (acepta espacios, guiones y los prefijos `+51` o `51`, y lo guarda como `987654321`), nombre de 3 a 150 caracteres, dirección de 8 a 255, cantidades enteras de 1 a 100 por producto y hasta 20 productos distintos. Los productos repetidos se fusionan sumando cantidades.
+- `checkAvailability` lee precio y stock sin bloquear y devuelve, por producto, precio unitario, stock, si alcanza, el máximo disponible y el subtotal, además del total. Los montos se calculan en céntimos enteros.
+- `createOrder` trabaja en una transacción: bloquea los productos con `SELECT ... FOR UPDATE` en orden de id, valida que estén activos y con stock, actualiza el perfil del cliente, descuenta el stock e inserta el pedido con un snapshot del nombre y el precio de cada producto. Si algo no alcanza, revierte todo y devuelve `INSUFFICIENT_STOCK` con el detalle por producto.
+- Cada pedido recibe un código legible como `FE-7KQ3MX` (6 símbolos sin `0`, `O`, `1` ni `I`); si el código ya existe se genera otro.
+- Idempotencia: `content_hash` es un SHA-256 del cliente, los datos de entrega y los productos normalizados (sin importar el orden, las mayúsculas ni los espacios). Si la misma conversación envía el mismo pedido otra vez, se devuelve el existente sin descontar stock; ante dos solicitudes simultáneas, solo una lo registra y la otra recibe el mismo pedido (la restricción única `(conversation_id, content_hash)` lo garantiza aunque ambas lleguen a insertar).
+- `create_order` exige `customer_confirmed: true` y toma el cliente y la conversación del mensaje, nunca de los argumentos del modelo. Si el modelo la llama sin confirmación, la herramienta responde `CUSTOMER_CONFIRMATION_REQUIRED` y no registra nada.
+
+El repositorio de pedidos también ofrece `findByCode`, `findByConversation` y un listado paginado con filtros por estado y cliente.
+
+Las pruebas con el chat local descuentan stock de la base de desarrollo. `npm run db:seed` lo restablece a los valores iniciales sin borrar los pedidos registrados.
+
+### Datos personales en los logs
+
+Nombre, celular y dirección no se registran en claro: el logger oculta esas claves (`customerName`, `phone`, `address` y sus variantes) hasta tres niveles de profundidad, y el loop del agente registra los argumentos de las herramientas con esos campos reemplazados por `[REDACTED]`. Las filas de herramientas en `messages` sí guardan los argumentos completos, porque forman parte del historial del pedido.
 
 ### Chat local
 

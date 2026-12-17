@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { redactPersonalData } from '../../../shared/privacy/personal-data.js';
 import { MODEL_UNAVAILABLE_REPLY, TOOL_LIMIT_REPLY } from '../domain/replies.js';
 import { TOOL_ERROR_CODES } from '../tools/tool-registry.js';
 
@@ -40,12 +41,21 @@ export function createRunAgent({ languageModel, toolRegistry, maxToolRounds, log
     const outcome = await toolRegistry.invoke(call, context);
     const durationMs = Math.round(performance.now() - startedAt);
 
+    // Los argumentos pueden traer nombre, celular y dirección: al log van sin esos datos.
+    const logFields = {
+      tool: call.name,
+      callId: call.callId,
+      arguments: redactPersonalData(outcome.arguments),
+      durationMs,
+    };
     if (outcome.error) {
       const level = outcome.error.code === TOOL_ERROR_CODES.failed ? 'error' : 'warn';
       logger[level](
-        { tool: call.name, callId: call.callId, code: outcome.error.code, err: outcome.cause },
+        { ...logFields, code: outcome.error.code, err: outcome.cause },
         `La herramienta ${call.name} devolvió un error al modelo: ${outcome.error.message}`,
       );
+    } else {
+      logger.debug(logFields, `Herramienta ${call.name} ejecutada`);
     }
 
     return {

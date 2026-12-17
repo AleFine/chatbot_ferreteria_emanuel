@@ -47,6 +47,10 @@ export async function pingMysql(pool) {
   }
 }
 
-export function isDuplicateKeyError(err) {
-  return err?.code === 'ER_DUP_ENTRY';
+// Con key, exige que el duplicado sea de ese índice único (MySQL lo nombra como 'tabla.indice').
+export function isDuplicateKeyError(err, key) {
+  if (err?.code !== 'ER_DUP_ENTRY') return false;
+  if (key === undefined) return true;
+  const message = String(err.sqlMessage ?? err.message ?? '');
+  return message.includes(`.${key}'`) || message.includes(`'${key}'`);
 }

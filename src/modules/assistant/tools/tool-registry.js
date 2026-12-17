@@ -1,4 +1,4 @@
-import { ValidationError } from '../../../shared/errors/index.js';
+import { AppError, ValidationError } from '../../../shared/errors/index.js';
 
 const SUMMARY_MAX_LENGTH = 600;
 
@@ -7,6 +7,13 @@ export const TOOL_ERROR_CODES = Object.freeze({
   invalidArguments: 'INVALID_ARGUMENTS',
   failed: 'TOOL_FAILED',
 });
+
+// Rechazo previsto por la herramienta: el modelo recibe su código, mensaje y detalles para corregirse.
+export class ToolRejectionError extends AppError {
+  constructor(code, message, details) {
+    super(message, { code, status: 422, details });
+  }
+}
 
 function truncate(text, maxLength = SUMMARY_MAX_LENGTH) {
   return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
@@ -32,8 +39,8 @@ function describeIssues(error) {
     .join('; ');
 }
 
-function failure(code, message, args, cause) {
-  return { arguments: args, error: { code, message }, cause };
+function failure(code, message, args, cause, details) {
+  return { arguments: args, error: { code, message, ...(details && { details }) }, cause };
 }
 
 function defaultSummary(args, outcome) {
@@ -60,7 +67,7 @@ export function createToolRegistry(tools) {
     ),
   );
 
-  // Nunca lanza: los errores vuelven como { error: { code, message } } para entregárselos al modelo.
+  // Nunca lanza: los errores vuelven como { error: { code, message, details? } } para el modelo.
   async function invoke({ name, arguments: rawArguments }, context) {
     const tool = byName.get(name);
     if (!tool) {
@@ -90,8 +97,17 @@ export function createToolRegistry(tools) {
     try {
       return { arguments: parsed.data, result: await tool.execute(parsed.data, context) };
     } catch (err) {
+      if (err instanceof ToolRejectionError) {
+        return failure(err.code, err.message, parsed.data, undefined, err.details);
+      }
       if (err instanceof ValidationError) {
-        return failure(TOOL_ERROR_CODES.invalidArguments, err.message, parsed.data, err);
+        return failure(
+          TOOL_ERROR_CODES.invalidArguments,
+          err.message,
+          parsed.data,
+          err,
+          err.details,
+        );
       }
       return failure(
         TOOL_ERROR_CODES.failed,

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { sslOptions } from '../../../../src/shared/db/mysql.js';
+import { isDuplicateKeyError, sslOptions } from '../../../../src/shared/db/mysql.js';
 
 describe('sslOptions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mysql-ssl-'));
@@ -36,5 +36,26 @@ describe('sslOptions', () => {
       verifyIdentity: true,
       ca: 'contenido-ca',
     });
+  });
+});
+
+describe('isDuplicateKeyError', () => {
+  const duplicate = (key) => ({
+    code: 'ER_DUP_ENTRY',
+    sqlMessage: `Duplicate entry 'x' for key '${key}'`,
+  });
+
+  it('reconoce cualquier duplicado si no se indica el índice', () => {
+    expect(isDuplicateKeyError(duplicate('orders.uq_orders_code'))).toBe(true);
+    expect(isDuplicateKeyError({ code: 'ER_LOCK_DEADLOCK' })).toBe(false);
+    expect(isDuplicateKeyError(undefined)).toBe(false);
+  });
+
+  it('distingue el índice único que se violó', () => {
+    const error = duplicate('orders.uq_orders_code');
+
+    expect(isDuplicateKeyError(error, 'uq_orders_code')).toBe(true);
+    expect(isDuplicateKeyError(error, 'uq_orders_conversation_content_hash')).toBe(false);
+    expect(isDuplicateKeyError(duplicate('uq_orders_code'), 'uq_orders_code')).toBe(true);
   });
 });

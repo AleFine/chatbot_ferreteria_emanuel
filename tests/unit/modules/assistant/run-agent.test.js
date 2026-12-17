@@ -225,9 +225,60 @@ describe('createRunAgent', () => {
     );
   });
 
+  it('registra en el log las llamadas a herramientas sin nombre, celular ni dirección', async () => {
+    const orderTool = {
+      name: 'create_order',
+      description: 'Registra un pedido',
+      parameters: {
+        type: 'object',
+        properties: {
+          customer_name: { type: 'string' },
+          phone: { type: 'string' },
+          address: { type: 'string' },
+        },
+        required: ['customer_name', 'phone', 'address'],
+        additionalProperties: false,
+      },
+      argsSchema: z.strictObject({
+        customer_name: z.string(),
+        phone: z.string().regex(/^9\d{8}$/),
+        address: z.string(),
+      }),
+      execute: async () => ({ registered: true, orderCode: 'FE-ABC234' }),
+    };
+    const personal = { customer_name: 'Juan Pérez', address: 'Av. Los Olivos 123' };
+    const { model, logger, runAgent } = setup(
+      [
+        toolCallsResponse([
+          toolCall('create_order', { ...personal, phone: '987654321' }, 'call_ok'),
+          toolCall('create_order', { ...personal, phone: '12345' }, 'call_bad'),
+          toolCall('create_order', '{"phone":"987654321"', 'call_raw'),
+        ]),
+        textResponse('Listo.'),
+      ],
+      { tools: [orderTool] },
+    );
+
+    const result = await runAgent(turn);
+
+    expect(logger.debug).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tool: 'create_order',
+        callId: 'call_ok',
+        arguments: { customer_name: '[REDACTED]', phone: '[REDACTED]', address: '[REDACTED]' },
+      }),
+      expect.any(String),
+    );
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+    const logged = JSON.stringify([logger.debug.mock.calls, logger.warn.mock.calls]);
+    expect(logged).not.toMatch(/Juan|Olivos|987654321|12345/);
+    expect(result.trace[0].arguments).toEqual({ ...personal, phone: '987654321' });
+    expect(model.requests[1].steps[0].toolResults).toHaveLength(3);
+  });
+
   it('informa al modelo cuando pide una herramienta que no existe', async () => {
     const { model, runAgent } = setup([
-      toolCallsResponse([toolCall('create_order', { items: [] }, 'call_o')]),
+      toolCallsResponse([toolCall('cancel_order', { items: [] }, 'call_o')]),
       textResponse('Por ahora no puedo registrar pedidos.'),
     ]);
 

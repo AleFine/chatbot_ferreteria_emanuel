@@ -29,17 +29,35 @@ export function createMysqlProductRepository(db) {
     return rows.length > 0 ? mapProductRow(rows[0]) : null;
   }
 
-  async function findByIds(ids) {
-    const uniqueIds = [...new Set(ids)];
+  async function selectByIds(ids, lockClause = '') {
+    const uniqueIds = [...new Set(ids)].sort((a, b) => a - b);
     if (uniqueIds.length === 0) return [];
 
     const placeholders = uniqueIds.map(() => '?').join(', ');
     const [rows] = await db.execute(
-      `SELECT ${PRODUCT_COLUMNS} FROM products WHERE id IN (${placeholders}) ORDER BY id`,
+      `SELECT ${PRODUCT_COLUMNS} FROM products WHERE id IN (${placeholders}) ORDER BY id ${lockClause}`,
       uniqueIds,
     );
     return rows.map(mapProductRow);
   }
 
-  return { findAll, findById, findByIds };
+  function findByIds(ids) {
+    return selectByIds(ids);
+  }
+
+  // Bloquea las filas hasta el fin de la transacción; el orden por id evita interbloqueos.
+  function findByIdsForUpdate(ids) {
+    return selectByIds(ids, 'FOR UPDATE');
+  }
+
+  // Descuenta stock solo si alcanza; devuelve false si no se actualizó ninguna fila.
+  async function decrementStock(id, quantity) {
+    const [result] = await db.execute(
+      'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+      [quantity, id, quantity],
+    );
+    return result.affectedRows === 1;
+  }
+
+  return { findAll, findById, findByIds, findByIdsForUpdate, decrementStock };
 }

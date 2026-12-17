@@ -12,6 +12,9 @@ import { createIndexFaqs } from './modules/knowledge/application/index-faqs.js';
 import { createSearchKnowledgeBase } from './modules/knowledge/application/search-knowledge-base.js';
 import { createMysqlFaqRepository } from './modules/knowledge/infrastructure/mysql-faq-repository.js';
 import { createQdrantFaqIndex } from './modules/knowledge/infrastructure/qdrant-faq-index.js';
+import { createCheckAvailability } from './modules/orders/application/check-availability.js';
+import { createCreateOrder } from './modules/orders/application/create-order.js';
+import { createMysqlOrderRepository } from './modules/orders/infrastructure/mysql-order-repository.js';
 import { createMysqlPendingQuestionRepository } from './modules/support/infrastructure/mysql-pending-question-repository.js';
 import { createOpenAIClientProvider } from './shared/ai/openai-client.js';
 import { createOpenAIEmbedder } from './shared/ai/openai-embedder.js';
@@ -41,7 +44,19 @@ export function buildContainer(config) {
     conversations: createMysqlConversationRepository(mysqlPool),
     messages: createMysqlMessageRepository(mysqlPool),
     pendingQuestions: createMysqlPendingQuestionRepository(mysqlPool),
+    orders: createMysqlOrderRepository(mysqlPool),
   };
+
+  // Repositorios de pedidos ligados a una misma transacción.
+  function runOrderTransaction(work) {
+    return withTransaction(mysqlPool, (connection) =>
+      work({
+        products: createMysqlProductRepository(connection),
+        orders: createMysqlOrderRepository(connection),
+        customers: createMysqlCustomerRepository(connection),
+      }),
+    );
+  }
 
   const vectorIndexOptions = {
     client: qdrantClient,
@@ -75,11 +90,19 @@ export function buildContainer(config) {
       productIndex: vectorIndexes.products,
       embedder,
     }),
+    checkAvailability: createCheckAvailability({ productRepository: repositories.products }),
+    createOrder: createCreateOrder({
+      runInTransaction: runOrderTransaction,
+      orderRepository: repositories.orders,
+      logger,
+    }),
   };
 
   const toolRegistry = createAssistantToolRegistry({
     searchKnowledgeBase: useCases.searchKnowledgeBase,
     searchProducts: useCases.searchProducts,
+    checkAvailability: useCases.checkAvailability,
+    createOrder: useCases.createOrder,
     pendingQuestionRepository: repositories.pendingQuestions,
   });
 

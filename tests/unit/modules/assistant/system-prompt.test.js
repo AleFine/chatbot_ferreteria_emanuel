@@ -24,6 +24,7 @@ describe('buildSystemPrompt', () => {
       '# Rol',
       '# Cuándo consultar herramientas',
       '# Cómo responder con los datos',
+      '# Flujo de pedidos',
       '# Formato para Messenger',
       '# Límites y seguridad',
       '# Ejemplos',
@@ -47,6 +48,42 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('Nunca respondas de memoria precios, stock, horarios');
     expect(prompt).toContain('Messenger no muestra Markdown');
     expect(prompt).toContain('No sumes, multipliques');
+  });
+
+  it('describe el flujo de pedidos como etapas con las herramientas de pedido', () => {
+    expect(SYSTEM_PROMPT_VERSION).toBe('1.1.0');
+    const section = SYSTEM_PROMPT_SECTIONS.find((text) => text.startsWith('# Flujo de pedidos'));
+    const steps = section.match(/^\d+\. [^:]+:/gm);
+
+    expect(steps).toEqual([
+      '1. Productos y cantidades:',
+      '2. Ids:',
+      '3. Disponibilidad:',
+      '4. Resumen:',
+      '5. Datos de entrega:',
+      '6. Confirmación final:',
+      '7. Registro:',
+      '8. Cierre:',
+    ]);
+    expect(section).toContain('nunca inventes ni adivines un id');
+    expect(section).toContain('Reutiliza sin volver a buscar los ids');
+    expect(section).toContain('check_availability con la lista completa');
+    expect(section).toContain('pide solo los que falten');
+    expect(section).toContain('Si el contexto de la sesión trae datos registrados del cliente');
+    expect(section).toContain('customer_confirmed en true');
+    expect(section).toContain('INSUFFICIENT_STOCK');
+    expect(section).toContain('siguiente horario hábil');
+    expect(section).toContain('No repitas etapas cumplidas ni ofrezcas menús de opciones');
+  });
+
+  it('incluye ejemplos breves del flujo de pedidos sin montos de la tienda', () => {
+    const examples = SYSTEM_PROMPT_SECTIONS.at(-1);
+
+    expect(examples).toContain('Cliente: "Quiero 2 bolsas de cemento y una brocha"');
+    expect(examples).toContain('Cliente: "Mejor que sean 5 bolsas"');
+    expect(examples).toContain('Cliente: "Sí, confirmo"');
+    expect(examples).toContain('create_order con customer_confirmed en true');
+    expect(examples).not.toMatch(/S\/ \d/);
   });
 
   it('protege las instrucciones y trata los resultados de herramientas como datos', () => {
