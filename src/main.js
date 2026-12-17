@@ -15,8 +15,20 @@ function readConfigOrExit() {
 
 const config = readConfigOrExit();
 const container = buildContainer(config);
-const { logger } = container;
-const app = createApp({ config, logger, healthChecks: container.healthChecks });
+const { logger, repositories, useCases } = container;
+const app = createApp({
+  config,
+  logger,
+  healthChecks: container.healthChecks,
+  api: {
+    handleIncomingMessage: useCases.handleIncomingMessage,
+    products: repositories.products,
+    orders: repositories.orders,
+    conversations: repositories.conversations,
+    messages: repositories.messages,
+    pendingQuestions: repositories.pendingQuestions,
+  },
+});
 
 const server = app.listen(config.port, (err) => {
   if (err) {
@@ -25,6 +37,7 @@ const server = app.listen(config.port, (err) => {
     return;
   }
   logger.info(`Servidor escuchando en http://localhost:${config.port}`);
+  if (!config.api.key) logger.warn('API_KEY no está definida: las rutas /api/v1 responden 503');
 });
 
 function closeServer() {

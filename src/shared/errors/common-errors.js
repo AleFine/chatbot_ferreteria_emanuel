@@ -29,3 +29,15 @@ export class ExternalServiceError extends AppError {
     super(message, { code: 'EXTERNAL_SERVICE_ERROR', ...options, status: 502 });
   }
 }
+
+export class TooManyRequestsError extends AppError {
+  constructor(message = 'Demasiadas solicitudes, intenta de nuevo más tarde', options = {}) {
+    super(message, { code: 'RATE_LIMITED', ...options, status: 429 });
+  }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'El servicio no está disponible', options = {}) {
+    super(message, { code: 'SERVICE_UNAVAILABLE', ...options, status: 503 });
+  }
+}

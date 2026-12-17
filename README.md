@@ -207,3 +207,97 @@ Usa el `HandleIncomingMessage` real con el canal `cli` y requiere `OPENAI_API_KE
 | ------ | --------------- | --------------------------------------------------------------------- |
 | GET    | `/health`       | Liveness: `200 { status: 'ok', uptime }`                              |
 | GET    | `/health/ready` | Readiness: `200` si MySQL y Qdrant responden, `503` en caso contrario |
+
+## API REST
+
+Todas las rutas cuelgan de `/api/v1`, responden JSON con los campos en camelCase y requieren una clave de API. Los endpoints de salud no la necesitan.
+
+### Autenticación
+
+La clave se define en `API_KEY` (mínimo 32 caracteres) y se envía en la cabecera `X-API-Key`. Para generar una:
+
+```bash
+openssl rand -hex 32
+```
+
+- Sin la cabecera o con una clave incorrecta, la API responde `401 UNAUTHORIZED`.
+- Si `API_KEY` no está definida, las rutas de `/api/v1` responden `503 API_NOT_CONFIGURED` y el resto de la aplicación sigue funcionando.
+- La clave se compara en tiempo constante (hashes SHA-256 con `crypto.timingSafeEqual`), sin revelar su longitud, y no aparece en los logs.
+
+### Límites
+
+| Variable                   | Por defecto | Descripción                                                    |
+| -------------------------- | ----------- | -------------------------------------------------------------- |
+| `API_KEY`                  | (vacía)     | Clave de la cabecera `X-API-Key`                               |
+| `API_RATE_LIMIT_WINDOW_MS` | `60000`     | Ventana de los límites de solicitudes, en milisegundos         |
+| `API_RATE_LIMIT_MAX`       | `100`       | Solicitudes por IP y ventana en todo `/api/v1`                 |
+| `CHAT_RATE_LIMIT_MAX`      | `10`        | Solicitudes por IP y ventana en `POST /api/v1/chat/messages`   |
+| `API_BODY_LIMIT`           | `32kb`      | Tamaño máximo del cuerpo JSON (`b`, `kb` o `mb`; de 1kb a 1mb) |
+
+- El límite general cuenta también las solicitudes sin clave. El del chat es más estricto porque cada mensaje consume el modelo.
+- Al superarlos, la API responde `429 RATE_LIMITED` con la cabecera `Retry-After`. Las respuestas de `/api/v1` incluyen las cabeceras `RateLimit` y `RateLimit-Policy`.
+- La IP del cliente se obtiene según `TRUST_PROXY`: detrás de un proxy, configúralo para que cada cliente tenga su propio contador.
+- Los contadores se guardan en memoria, por proceso.
+- Un JSON mal formado responde `400 INVALID_JSON` y un cuerpo que supera `API_BODY_LIMIT`, `413 PAYLOAD_TOO_LARGE`.
+
+### Endpoints
+
+| Método | Ruta                                 | Descripción                                                                                                                               |
+| ------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/chat/messages`              | Envía `{ userId, text, messageId? }` al asistente por el canal `api` y devuelve `{ conversationId, replies, duplicate }`                  |
+| GET    | `/api/v1/conversations/:id/messages` | Historial en orden cronológico. Con `?includeTools=true` incluye las llamadas a herramientas con su nombre y payload                      |
+| GET    | `/api/v1/products`                   | Catálogo completo, incluidos los inactivos, con precio en céntimos y en texto y el stock actual                                           |
+| GET    | `/api/v1/orders`                     | Pedidos del más reciente al más antiguo. Filtros `status` (`pending`, `confirmed`, `dispatched`, `delivered`, `cancelled`) y `customerId` |
+| GET    | `/api/v1/orders/:code`               | Detalle del pedido con sus productos; acepta el código en minúsculas                                                                      |
+| GET    | `/api/v1/pending-questions`          | Preguntas pendientes de la más antigua a la más reciente. Filtro `status` (`open` o `answered`)                                           |
+
+- `userId` admite hasta 64 caracteres y `text`, hasta 4000.
+- `messageId` es opcional y sirve para descartar reintentos: un mensaje repetido responde `duplicate: true` sin respuestas. Se guarda con el prefijo `api:` para no chocar con los identificadores de otros canales.
+- Los listados de pedidos y preguntas aceptan `limit` (1 a 100, por defecto 20) y `offset` (0 a 1000000, por defecto 0), y responden `{ data, pagination: { limit, offset, total } }`. El resto de las consultas responde `{ data }`.
+- Los montos se devuelven en céntimos (`totalCents`, `priceCents`) y como texto (`total: "S/ 65.50"`).
+
+### Ejemplos
+
+```bash
+export API_KEY=...   # el mismo valor que en .env
+
+curl -s http://localhost:3000/api/v1/chat/messages \
+  -H "X-API-Key: $API_KEY" -H 'Content-Type: application/json' \
+  -d '{"userId": "cliente-1", "text": "¿Cuánto cuesta la brocha?", "messageId": "msg-001"}'
+
+curl -s "http://localhost:3000/api/v1/conversations/1/messages?includeTools=true" -H "X-API-Key: $API_KEY"
+curl -s http://localhost:3000/api/v1/products -H "X-API-Key: $API_KEY"
+curl -s "http://localhost:3000/api/v1/orders?status=pending&limit=10&offset=0" -H "X-API-Key: $API_KEY"
+curl -s http://localhost:3000/api/v1/orders/FE-7KQ3MX -H "X-API-Key: $API_KEY"
+curl -s "http://localhost:3000/api/v1/pending-questions?status=open" -H "X-API-Key: $API_KEY"
+```
+
+### Formato de error
+
+Los errores de la API y de las rutas inexistentes usan el mismo formato. `requestId` coincide con la cabecera `X-Request-Id` y `details` aparece solo en los errores de validación:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Los datos enviados no son válidos",
+    "requestId": "5f0c2a9e-3c1b-4e0a-9d2f-1b7f6c0e8a41",
+    "details": [
+      { "path": "limit", "code": "too_big", "message": "Debe ser un entero entre 1 y 100" }
+    ]
+  }
+}
+```
+
+| Estado | Código               | Cuándo                                                |
+| ------ | -------------------- | ----------------------------------------------------- |
+| 400    | `VALIDATION_ERROR`   | Parámetros, ids o cuerpo inválidos                    |
+| 400    | `INVALID_JSON`       | El cuerpo no es un JSON válido                        |
+| 401    | `UNAUTHORIZED`       | Falta la cabecera `X-API-Key` o la clave no es válida |
+| 404    | `NOT_FOUND`          | La ruta, la conversación o el pedido no existen       |
+| 413    | `PAYLOAD_TOO_LARGE`  | El cuerpo supera `API_BODY_LIMIT`                     |
+| 429    | `RATE_LIMITED`       | Se superó un límite de solicitudes                    |
+| 500    | `INTERNAL_ERROR`     | Error inesperado; el detalle solo queda en los logs   |
+| 503    | `API_NOT_CONFIGURED` | `API_KEY` no está definida en el servidor             |
+
+Los logs de cada solicitud registran método, ruta, estado e identificador, nunca el cuerpo, la query string ni las cabeceras.

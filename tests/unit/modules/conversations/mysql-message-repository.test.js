@@ -59,6 +59,20 @@ describe('createMysqlMessageRepository', () => {
     ).rejects.toThrow('Duplicate entry');
   });
 
+  it('findByConversationId excluye las filas de herramientas salvo que se pidan', async () => {
+    const db = createFakeExecutor(() => []);
+    const repository = createMysqlMessageRepository(db);
+
+    await repository.findByConversationId(4);
+    await repository.findByConversationId(4, { includeTools: true });
+
+    expect(db.calls[0].sql).toMatch(
+      /WHERE conversation_id = \? AND role <> 'tool' ORDER BY created_at, id$/,
+    );
+    expect(db.calls[1].sql).toMatch(/WHERE conversation_id = \? ORDER BY created_at, id$/);
+    expect(db.calls.map((call) => call.params)).toEqual([[4], [4]]);
+  });
+
   it.each([[0], [-1], [2.5], ['5']])(
     'findRecentByConversationId rechaza el límite %o',
     async (limit) => {

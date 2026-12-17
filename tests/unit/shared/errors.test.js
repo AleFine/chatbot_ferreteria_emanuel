@@ -4,6 +4,8 @@ import {
   ConflictError,
   ExternalServiceError,
   NotFoundError,
+  ServiceUnavailableError,
+  TooManyRequestsError,
   UnauthorizedError,
   ValidationError,
 } from '../../../src/shared/errors/index.js';
@@ -43,6 +45,8 @@ describe('subclases de AppError', () => {
     [NotFoundError, 404, 'NOT_FOUND'],
     [ConflictError, 409, 'CONFLICT'],
     [ExternalServiceError, 502, 'EXTERNAL_SERVICE_ERROR'],
+    [TooManyRequestsError, 429, 'RATE_LIMITED'],
+    [ServiceUnavailableError, 503, 'SERVICE_UNAVAILABLE'],
   ])('%o tiene estado %i y código %s', (ErrorClass, status, code) => {
     const error = new ErrorClass();
 

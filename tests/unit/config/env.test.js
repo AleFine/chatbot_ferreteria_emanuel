@@ -53,7 +53,48 @@ describe('loadConfig', () => {
         faqs: { minScore: 0.4, limit: 3 },
         products: { minScore: 0.4, limit: 5 },
       },
+      api: {
+        key: undefined,
+        bodyLimitBytes: 32 * 1024,
+        rateLimit: { windowMs: 60_000, max: 100, chatMax: 10 },
+      },
     });
+  });
+
+  it('convierte las variables de la API REST', () => {
+    const config = loadConfig({
+      ...validEnv,
+      API_KEY: 'k'.repeat(32),
+      API_RATE_LIMIT_WINDOW_MS: '30000',
+      API_RATE_LIMIT_MAX: '50',
+      CHAT_RATE_LIMIT_MAX: '5',
+      API_BODY_LIMIT: '64KB',
+    });
+
+    expect(config.api).toEqual({
+      key: 'k'.repeat(32),
+      bodyLimitBytes: 64 * 1024,
+      rateLimit: { windowMs: 30_000, max: 50, chatMax: 5 },
+    });
+  });
+
+  it.each([
+    ['2048', 2048],
+    ['1mb', 1024 * 1024],
+    [' 16 kb ', 16 * 1024],
+  ])('interpreta API_BODY_LIMIT=%j en bytes', (value, expected) => {
+    expect(loadConfig({ ...validEnv, API_BODY_LIMIT: value }).api.bodyLimitBytes).toBe(expected);
+  });
+
+  it.each(['', '   '])('trata API_KEY=%j como no definida', (value) => {
+    expect(loadConfig({ ...validEnv, API_KEY: value }).api.key).toBeUndefined();
+  });
+
+  it('rechaza una API_KEY de menos de 32 caracteres sin mostrar su valor', () => {
+    expect(() => loadConfig({ ...validEnv, API_KEY: 'clave-corta-secreta' })).toThrow(/API_KEY/);
+    expect(() => loadConfig({ ...validEnv, API_KEY: 'clave-corta-secreta' })).not.toThrow(
+      /clave-corta-secreta/,
+    );
   });
 
   it('convierte las variables de OpenAI y de la base de conocimiento', () => {
@@ -123,6 +164,12 @@ describe('loadConfig', () => {
     ['CONTEXT_WINDOW_MESSAGES', '1'],
     ['CONVERSATION_IDLE_HOURS', '0'],
     ['OPENAI_MODEL', '  '],
+    ['API_RATE_LIMIT_WINDOW_MS', '999'],
+    ['API_RATE_LIMIT_MAX', '0'],
+    ['CHAT_RATE_LIMIT_MAX', 'diez'],
+    ['API_BODY_LIMIT', '512b'],
+    ['API_BODY_LIMIT', '2mb'],
+    ['API_BODY_LIMIT', '1gb'],
   ])('rechaza %s=%s', (name, value) => {
     expect(() => loadConfig({ ...validEnv, [name]: value })).toThrow(new RegExp(name));
   });
@@ -200,6 +247,8 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config.knowledgeBase)).toBe(true);
     expect(Object.isFrozen(config.knowledgeBase.faqs)).toBe(true);
     expect(Object.isFrozen(config.knowledgeBase.products)).toBe(true);
+    expect(Object.isFrozen(config.api)).toBe(true);
+    expect(Object.isFrozen(config.api.rateLimit)).toBe(true);
   });
 
   it('lista las variables faltantes', () => {

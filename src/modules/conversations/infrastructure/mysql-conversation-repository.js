@@ -46,5 +46,5 @@ export function createMysqlConversationRepository(db) {
     await db.execute("UPDATE conversations SET status = 'closed' WHERE id = ?", [id]);
   }
 
-  return { findActiveByCustomerId, create, touch, close };
+  return { findById, findActiveByCustomerId, create, touch, close };
 }

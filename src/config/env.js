@@ -18,6 +18,29 @@ const resultLimitSchema = z.coerce.number().int().min(1).max(20);
 
 const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+export const MIN_API_KEY_LENGTH = 32;
+
+const BYTE_UNITS = { b: 1, kb: 1024, mb: 1024 * 1024 };
+const BYTE_SIZE_PATTERN = /^(\d{1,7})\s*(b|kb|mb)?$/;
+
+// Tamaño como '32kb', '1mb' o '2048' (bytes), convertido a bytes; entre 1 KB y 1 MB.
+const bodyLimitSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(BYTE_SIZE_PATTERN, 'Usa un tamaño como 32kb, 1mb o un número de bytes')
+  .default('32kb')
+  .transform((value) => {
+    const [, amount, unit = 'b'] = BYTE_SIZE_PATTERN.exec(value);
+    return Number(amount) * BYTE_UNITS[unit];
+  })
+  .pipe(
+    z
+      .number()
+      .min(BYTE_UNITS.kb, 'Debe ser de al menos 1kb')
+      .max(BYTE_UNITS.mb, 'Debe ser de como máximo 1mb'),
+  );
+
 // Acepta booleano, número de saltos o lista de direcciones/subredes de confianza.
 const trustProxySchema = z
   .string()
@@ -70,6 +93,16 @@ const envSchema = z.object({
   KB_FAQ_LIMIT: resultLimitSchema.default(3),
   KB_PRODUCT_MIN_SCORE: minScoreSchema.default(0.4),
   KB_PRODUCT_LIMIT: resultLimitSchema.default(5),
+  API_KEY: optionalStringSchema.pipe(
+    z
+      .string()
+      .min(MIN_API_KEY_LENGTH, `Debe tener al menos ${MIN_API_KEY_LENGTH} caracteres`)
+      .optional(),
+  ),
+  API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(86_400_000).default(60_000),
+  API_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(100),
+  CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(10),
+  API_BODY_LIMIT: bodyLimitSchema,
 });
 
 // Describe cada problema por nombre de variable sin incluir su valor.
@@ -133,6 +166,15 @@ export function loadConfig(env = process.env) {
       products: Object.freeze({
         minScore: vars.KB_PRODUCT_MIN_SCORE,
         limit: vars.KB_PRODUCT_LIMIT,
+      }),
+    }),
+    api: Object.freeze({
+      key: vars.API_KEY,
+      bodyLimitBytes: vars.API_BODY_LIMIT,
+      rateLimit: Object.freeze({
+        windowMs: vars.API_RATE_LIMIT_WINDOW_MS,
+        max: vars.API_RATE_LIMIT_MAX,
+        chatMax: vars.CHAT_RATE_LIMIT_MAX,
       }),
     }),
   });

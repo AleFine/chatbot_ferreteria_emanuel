@@ -1,5 +1,6 @@
 import { isDuplicateKeyError } from '../../../shared/db/mysql.js';
 import { centsToDecimal, decimalToCents } from '../../../shared/money.js';
+import { assertPage, DEFAULT_PAGE_SIZE } from '../../../shared/pagination.js';
 import { DuplicateOrderCodeError, DuplicateOrderContentError } from '../domain/order-errors.js';
 import { ORDER_STATUSES } from '../domain/order-rules.js';
 
@@ -9,8 +10,6 @@ const CONTENT_HASH_KEY = 'uq_orders_conversation_content_hash';
 const ORDER_COLUMNS =
   'id, code, customer_id, conversation_id, customer_name, phone, delivery_address, total, status, created_at, updated_at';
 const ITEM_COLUMNS = 'order_id, product_id, product_name, unit_price, quantity, subtotal';
-
-export const MAX_PAGE_SIZE = 100;
 
 export function mapOrderItemRow(row) {
   return {
@@ -37,15 +36,6 @@ export function mapOrderRow(row, items = []) {
     updatedAt: row.updated_at,
     items,
   };
-}
-
-function assertPage({ limit, offset }) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
-    throw new RangeError(`El límite debe ser un entero entre 1 y ${MAX_PAGE_SIZE}: ${limit}`);
-  }
-  if (!Number.isInteger(offset) || offset < 0) {
-    throw new RangeError(`El desplazamiento debe ser un entero no negativo: ${offset}`);
-  }
 }
 
 // db puede ser el pool o una conexión con una transacción abierta.
@@ -151,7 +141,7 @@ export function createMysqlOrderRepository(db) {
   }
 
   // Página de pedidos del más reciente al más antiguo, con filtros opcionales → { orders, total }.
-  async function list({ status, customerId, limit = 20, offset = 0 } = {}) {
+  async function list({ status, customerId, limit = DEFAULT_PAGE_SIZE, offset = 0 } = {}) {
     assertPage({ limit, offset });
     if (status !== undefined && !ORDER_STATUSES.includes(status)) {
       throw new RangeError(`Estado de pedido desconocido: ${status}`);

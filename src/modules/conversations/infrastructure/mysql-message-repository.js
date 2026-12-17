@@ -79,5 +79,17 @@ export function createMysqlMessageRepository(db) {
     return rows.map(mapMessageRow);
   }
 
-  return { append, existsByExternalId, findRecentByConversationId };
+  // Historial completo en orden cronológico; las filas de herramientas solo si se piden.
+  async function findByConversationId(conversationId, { includeTools = false } = {}) {
+    const roleFilter = includeTools ? '' : "AND role <> 'tool'";
+    const [rows] = await db.execute(
+      `SELECT ${MESSAGE_COLUMNS} FROM messages
+       WHERE conversation_id = ? ${roleFilter}
+       ORDER BY created_at, id`,
+      [conversationId],
+    );
+    return rows.map(mapMessageRow);
+  }
+
+  return { append, existsByExternalId, findRecentByConversationId, findByConversationId };
 }
