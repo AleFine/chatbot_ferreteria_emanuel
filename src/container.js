@@ -5,6 +5,7 @@ import { createProcessMessengerEvent } from './modules/channels/messenger/applic
 import { createGraphApiClient } from './modules/channels/messenger/infrastructure/graph-api-client.js';
 import { createMessengerSendApi } from './modules/channels/messenger/infrastructure/messenger-send-api.js';
 import { createIndexProducts } from './modules/catalog/application/index-products.js';
+import { createListCatalog } from './modules/catalog/application/list-catalog.js';
 import { createSearchProducts } from './modules/catalog/application/search-products.js';
 import { createMysqlProductRepository } from './modules/catalog/infrastructure/mysql-product-repository.js';
 import { createQdrantProductIndex } from './modules/catalog/infrastructure/qdrant-product-index.js';
@@ -29,13 +30,21 @@ import { withTransaction } from './shared/db/transaction.js';
 import { createLogger } from './shared/logger.js';
 import { createQdrantClient, pingQdrant } from './shared/vector/qdrant.js';
 
-// Raíz de composición: crea las dependencias compartidas de la aplicación.
-export function buildContainer(config) {
+/**
+ * Raíz de composición: crea las dependencias compartidas de la aplicación.
+ * options.clock fija la hora con la que se atienden los mensajes y options.onEmbeddingUsage recibe
+ * el consumo de cada solicitud de embeddings.
+ */
+export function buildContainer(config, { clock, onEmbeddingUsage } = {}) {
   const logger = createLogger(config);
   const mysqlPool = createMysqlPool(config.db);
   const qdrantClient = createQdrantClient(config.qdrant);
   const getOpenAIClient = createOpenAIClientProvider(config.openai);
-  const embedder = createOpenAIEmbedder({ getClient: getOpenAIClient, ...config.embeddings });
+  const embedder = createOpenAIEmbedder({
+    getClient: getOpenAIClient,
+    ...config.embeddings,
+    onUsage: onEmbeddingUsage,
+  });
   const languageModel = createOpenAILanguageModel({
     getClient: getOpenAIClient,
     ...config.languageModel,
@@ -94,6 +103,7 @@ export function buildContainer(config) {
       productIndex: vectorIndexes.products,
       embedder,
     }),
+    listCatalog: createListCatalog({ productRepository: repositories.products }),
     checkAvailability: createCheckAvailability({ productRepository: repositories.products }),
     createOrder: createCreateOrder({
       runInTransaction: runOrderTransaction,
@@ -105,6 +115,7 @@ export function buildContainer(config) {
   const toolRegistry = createAssistantToolRegistry({
     searchKnowledgeBase: useCases.searchKnowledgeBase,
     searchProducts: useCases.searchProducts,
+    listCatalog: useCases.listCatalog,
     checkAvailability: useCases.checkAvailability,
     createOrder: useCases.createOrder,
     pendingQuestionRepository: repositories.pendingQuestions,
@@ -136,6 +147,7 @@ export function buildContainer(config) {
     contextWindowMessages: config.assistant.contextWindowMessages,
     conversationIdleHours: config.assistant.conversationIdleHours,
     logger,
+    clock,
   });
 
   // Graph API con el token de la página; falla al usarse si falta META_PAGE_ACCESS_TOKEN.

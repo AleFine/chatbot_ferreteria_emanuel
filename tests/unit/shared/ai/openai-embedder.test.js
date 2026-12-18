@@ -87,6 +87,21 @@ describe('createOpenAIEmbedder', () => {
     expect(vectors).toEqual(texts.map(vectorFor));
   });
 
+  it('informa los tokens de entrada de cada solicitud a onUsage', async () => {
+    const client = createFakeClient(async ({ input }) => ({
+      data: input.map((text, index) => ({ index, embedding: vectorFor(text) })),
+      usage: { prompt_tokens: input.length * 3, total_tokens: input.length * 3 },
+    }));
+    const onUsage = vi.fn();
+
+    await buildEmbedder(client, { batchLimits: { maxSize: 2 }, onUsage }).embed(['a', 'b', 'c']);
+
+    expect(onUsage.mock.calls).toEqual([
+      [{ model: 'text-embedding-3-small', inputTokens: 6 }],
+      [{ model: 'text-embedding-3-small', inputTokens: 3 }],
+    ]);
+  });
+
   it('no llama a OpenAI ni crea el cliente con una lista vacía', async () => {
     const getClient = vi.fn();
     const embedder = createOpenAIEmbedder({ getClient, model: 'm', dimensions: DIMENSIONS });

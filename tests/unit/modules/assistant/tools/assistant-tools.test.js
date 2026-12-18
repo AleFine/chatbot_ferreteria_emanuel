@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UNKNOWN_INFORMATION_REPLY } from '../../../../../src/modules/assistant/domain/replies.js';
+import { createListCatalogTool } from '../../../../../src/modules/assistant/tools/list-catalog.tool.js';
 import { createRegisterPendingQuestionTool } from '../../../../../src/modules/assistant/tools/register-pending-question.tool.js';
 import { createSearchKnowledgeBaseTool } from '../../../../../src/modules/assistant/tools/search-knowledge-base.tool.js';
 import { createSearchProductsTool } from '../../../../../src/modules/assistant/tools/search-products.tool.js';
@@ -123,6 +124,86 @@ describe('search_products', () => {
     );
 
     expect(summary).toBe('"taladro" → #6 Taladro, S/ 189.00 por unidad, stock 3');
+  });
+});
+
+describe('list_catalog', () => {
+  const cement = {
+    id: 1,
+    name: 'Cemento Portland Tipo I (Bolsa 42.5 kg)',
+    unit: 'bolsa',
+    priceCents: 2850,
+    price: 'S/ 28.50',
+    stock: 10,
+    inStock: true,
+  };
+  const gloves = {
+    id: 9,
+    name: 'Guantes de Seguridad de Nitrilo (par)',
+    unit: 'par',
+    priceCents: 1150,
+    price: 'S/ 11.50',
+    stock: 0,
+    inStock: false,
+  };
+
+  it('no recibe argumentos y cumple el modo estricto', () => {
+    const tool = createListCatalogTool({ listCatalog: async () => [] });
+
+    expect(tool.parameters).toEqual({
+      type: 'object',
+      properties: {},
+      required: [],
+      additionalProperties: false,
+    });
+    expect(tool.argsSchema.safeParse({}).success).toBe(true);
+    expect(tool.argsSchema.safeParse({ category: 'pinturas' }).success).toBe(false);
+  });
+
+  it('devuelve la lista compacta con el precio en texto y la disponibilidad', async () => {
+    const listCatalog = vi.fn(async () => [cement, gloves]);
+    const tool = createListCatalogTool({ listCatalog });
+
+    const result = await tool.execute({});
+
+    expect(listCatalog).toHaveBeenCalledOnce();
+    expect(result).toEqual({
+      products: [
+        { id: 1, name: cement.name, unit: 'bolsa', price: 'S/ 28.50', available: true },
+        { id: 9, name: gloves.name, unit: 'par', price: 'S/ 11.50', available: false },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/priceCents|stock/);
+  });
+
+  it('avisa cuando no hay productos activos', async () => {
+    const tool = createListCatalogTool({ listCatalog: async () => [] });
+
+    expect(await tool.execute({})).toEqual({
+      products: [],
+      note: expect.stringMatching(/no tiene productos activos/),
+    });
+  });
+
+  it('indica cuándo usarla y deriva los productos concretos a search_products', () => {
+    const tool = createListCatalogTool({ listCatalog: async () => [] });
+
+    expect(tool.description).toMatch(/qué productos venden/);
+    expect(tool.description).toMatch(/categoría/);
+    expect(tool.description).toMatch(/No la uses para un producto concreto/);
+    expect(tool.description).toMatch(/search_products/);
+  });
+
+  it('resume los productos conservando sus ids', () => {
+    const tool = createListCatalogTool({ listCatalog: async () => [] });
+
+    expect(
+      tool.summarize(
+        {},
+        { products: [{ id: 1, name: 'Cemento', unit: 'bolsa', price: 'S/ 28.50' }] },
+      ),
+    ).toBe('catálogo: #1 Cemento, S/ 28.50 por bolsa');
+    expect(tool.summarize({}, { products: [] })).toBe('catálogo sin productos activos');
   });
 });
 

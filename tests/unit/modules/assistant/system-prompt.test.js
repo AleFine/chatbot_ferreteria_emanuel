@@ -51,7 +51,7 @@ describe('buildSystemPrompt', () => {
   });
 
   it('describe el flujo de pedidos como etapas con las herramientas de pedido', () => {
-    expect(SYSTEM_PROMPT_VERSION).toBe('1.1.0');
+    expect(SYSTEM_PROMPT_VERSION).toBe('1.2.1');
     const section = SYSTEM_PROMPT_SECTIONS.find((text) => text.startsWith('# Flujo de pedidos'));
     const steps = section.match(/^\d+\. [^:]+:/gm);
 
@@ -65,6 +65,7 @@ describe('buildSystemPrompt', () => {
       '7. Registro:',
       '8. Cierre:',
     ]);
+    expect(section).toContain('"un" o "una" cuentan como 1');
     expect(section).toContain('nunca inventes ni adivines un id');
     expect(section).toContain('Reutiliza sin volver a buscar los ids');
     expect(section).toContain('check_availability con la lista completa');
@@ -84,6 +85,16 @@ describe('buildSystemPrompt', () => {
     expect(examples).toContain('Cliente: "Sí, confirmo"');
     expect(examples).toContain('create_order con customer_confirmed en true');
     expect(examples).not.toMatch(/S\/ \d/);
+  });
+
+  it('dirige las preguntas generales por el catálogo a list_catalog con un ejemplo', () => {
+    const policy = SYSTEM_PROMPT_SECTIONS.find((text) => text.startsWith('# Cuándo consultar'));
+    const examples = SYSTEM_PROMPT_SECTIONS.at(-1);
+
+    expect(policy).toContain('"¿qué productos tienen?"');
+    expect(policy).toContain('list_catalog. Para un producto concreto, search_products.');
+    expect(prompt).toContain('resultados de search_products o list_catalog');
+    expect(examples).toContain('Cliente: "¿Qué productos tienen?"\nHerramientas: list_catalog.');
   });
 
   it('protege las instrucciones y trata los resultados de herramientas como datos', () => {

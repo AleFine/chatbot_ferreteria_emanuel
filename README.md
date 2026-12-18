@@ -23,28 +23,29 @@ La API queda disponible en `http://localhost:3000`.
 
 ## Scripts
 
-| Script                     | Descripción                                              |
-| -------------------------- | -------------------------------------------------------- |
-| `npm run dev`              | Inicia la API en modo observación cargando `.env`        |
-| `npm start`                | Inicia la API cargando `.env`                            |
-| `npm run lint`             | Analiza el código con ESLint                             |
-| `npm run lint:fix`         | Corrige automáticamente los problemas de ESLint          |
-| `npm run format`           | Formatea el proyecto con Prettier                        |
-| `npm run format:check`     | Verifica el formato sin modificar archivos               |
-| `npm test`                 | Ejecuta las pruebas unitarias y HTTP una vez             |
-| `npm run test:watch`       | Ejecuta las pruebas unitarias y HTTP en modo observación |
-| `npm run test:integration` | Ejecuta las pruebas de integración contra MySQL y Qdrant |
-| `npm run infra:up`         | Levanta MySQL y Qdrant con Docker Compose                |
-| `npm run infra:down`       | Detiene los contenedores (los volúmenes se conservan)    |
-| `npm run db:migrate`       | Aplica las migraciones pendientes                        |
-| `npm run db:seed`          | Carga o actualiza los datos iniciales                    |
-| `npm run db:reset`         | Elimina todas las tablas, migra y carga los datos        |
-| `npm run kb:index`         | Indexa las FAQ y los productos en Qdrant                 |
-| `npm run kb:eval`          | Mide la precisión de la búsqueda semántica               |
-| `npm run chat`             | Abre un chat local con el asistente                      |
-| `npm run env:check`        | Revisa las variables y la conexión con cada servicio     |
-| `npm run messenger:setup`  | Configura el botón Empezar de Messenger                  |
-| `npm run tunnel`           | Expone la API con el dominio estático de ngrok           |
+| Script                     | Descripción                                                |
+| -------------------------- | ---------------------------------------------------------- |
+| `npm run dev`              | Inicia la API en modo observación cargando `.env`          |
+| `npm start`                | Inicia la API cargando `.env`                              |
+| `npm run lint`             | Analiza el código con ESLint                               |
+| `npm run lint:fix`         | Corrige automáticamente los problemas de ESLint            |
+| `npm run format`           | Formatea el proyecto con Prettier                          |
+| `npm run format:check`     | Verifica el formato sin modificar archivos                 |
+| `npm test`                 | Ejecuta las pruebas unitarias y HTTP una vez               |
+| `npm run test:watch`       | Ejecuta las pruebas unitarias y HTTP en modo observación   |
+| `npm run test:integration` | Ejecuta las pruebas de integración contra MySQL y Qdrant   |
+| `npm run infra:up`         | Levanta MySQL y Qdrant con Docker Compose                  |
+| `npm run infra:down`       | Detiene los contenedores (los volúmenes se conservan)      |
+| `npm run db:migrate`       | Aplica las migraciones pendientes                          |
+| `npm run db:seed`          | Carga o actualiza los datos iniciales                      |
+| `npm run db:reset`         | Elimina todas las tablas, migra y carga los datos          |
+| `npm run kb:index`         | Indexa las FAQ y los productos en Qdrant                   |
+| `npm run kb:eval`          | Mide la precisión de la búsqueda semántica                 |
+| `npm run chat`             | Abre un chat local con el asistente                        |
+| `npm run eval`             | Evalúa las conversaciones del asistente con el modelo real |
+| `npm run env:check`        | Revisa las variables y la conexión con cada servicio       |
+| `npm run messenger:setup`  | Configura el botón Empezar de Messenger                    |
+| `npm run tunnel`           | Expone la API con el dominio estático de ngrok             |
 
 ## Base de datos
 
@@ -133,6 +134,7 @@ El asistente usa la Responses API de OpenAI con function calling: el modelo deci
 | --------------------------- | ---------------------------------------------------------------------------- |
 | `search_knowledge_base`     | Horarios, feriados, entregas, pagos, políticas y dudas técnicas              |
 | `search_products`           | Existencia, precio, stock y disponibilidad de un producto (una por producto) |
+| `list_catalog`              | Preguntas generales por el catálogo o por un tipo de productos               |
 | `check_availability`        | Verificar stock y montos de un pedido, y cada vez que cambia la lista        |
 | `create_order`              | Registrar el pedido cuando el cliente confirma explícitamente el resumen     |
 | `register_pending_question` | La consulta es sobre la ferretería pero no hay información para responderla  |
@@ -204,6 +206,28 @@ Usa el `HandleIncomingMessage` real con el canal `cli` y requiere `OPENAI_API_KE
 | `AGENT_MAX_OUTPUT_TOKENS` | `2048`       | Tope de tokens por respuesta del modelo, razonamiento incluido   |
 | `CONTEXT_WINDOW_MESSAGES` | `20`         | Mensajes recientes que recibe el modelo                          |
 | `CONVERSATION_IDLE_HOURS` | `24`         | Horas de inactividad tras las que se abre una conversación nueva |
+
+## Evaluación
+
+`npm run eval` mide el comportamiento del asistente con el modelo real. Cada escenario de `tests/eval/scenarios.js` es una conversación de uno o más turnos que pasa por el `HandleIncomingMessage` real, con el canal `eval` y un cliente nuevo. Cada turno declara sus expectativas:
+
+- Herramientas: las que debe usar, las prohibidas y predicados sobre sus argumentos (por ejemplo, que la consulta de `search_products` mencione "taladro").
+- Respuesta: frases exactas, expresiones que deben o no aparecer, sin Markdown, sin identificadores internos y con una longitud máxima.
+- Efectos en la base al terminar el escenario: pedidos con sus productos y total, stock y preguntas pendientes.
+
+```bash
+npm run eval                                          # todos los escenarios
+npm run eval -- --scenario=full-order --runs=3        # un escenario, tres veces, para medir su estabilidad
+npm run eval -- --scenario=faq-delivery --merge       # vuelve a correr uno y lo combina con el reporte anterior
+npm run eval -- --render-only                         # regenera el Markdown desde el JSON, sin llamar al modelo
+```
+
+- Usa la base de pruebas (`DB_TEST_NAME`): la reinicia con las migraciones y los seeds al empezar y restablece los datos antes de cada escenario. Nunca toca la base de desarrollo.
+- Usa las colecciones de Qdrant de desarrollo, ya indexadas, solo para buscar. Antes de empezar comprueba que los ids y los textos de productos y FAQ coinciden con la base de pruebas; si no, se detiene y pide ejecutar `npm run kb:index`.
+- La hora es fija: un miércoles a media mañana en Lima, con la tienda abierta. Un escenario usa un domingo para probar un pedido con la tienda cerrada.
+- Escribe `docs/evaluation/report.md` (o la ruta de `--report`) y los datos crudos en el `.json` del mismo nombre: métricas de acierto en la decisión de herramientas, contenido y efectos en la base, tokens y costo estimado. Si existe `analysis.md` en la misma carpeta, su contenido se incluye como análisis de los resultados.
+- Con `--merge`, los escenarios que se vuelven a correr reemplazan su resultado y conservan el anterior en el historial; el reporte indica la versión del prompt de cada uno.
+- Requiere `OPENAI_API_KEY`, MySQL y Qdrant. Los precios para el costo estimado están en `scripts/lib/eval/metrics.js`.
 
 ## Endpoints de salud
 

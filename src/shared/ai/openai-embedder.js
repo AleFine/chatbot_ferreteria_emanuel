@@ -37,8 +37,11 @@ function assertTexts(texts) {
   }
 }
 
-// Adaptador del puerto embedder: { model, dimensions, embed(texts) → vectores en el mismo orden }.
-export function createOpenAIEmbedder({ getClient, model, dimensions, batchLimits }) {
+/**
+ * Adaptador del puerto embedder: { model, dimensions, embed(texts) → vectores en el mismo orden }.
+ * onUsage, si se indica, recibe { model, inputTokens } por cada solicitud a la API.
+ */
+export function createOpenAIEmbedder({ getClient, model, dimensions, batchLimits, onUsage }) {
   async function embedBatch(client, input) {
     let response;
     try {
@@ -46,6 +49,7 @@ export function createOpenAIEmbedder({ getClient, model, dimensions, batchLimits
     } catch (err) {
       throw translateOpenAIError(err);
     }
+    onUsage?.({ model, inputTokens: response.usage?.prompt_tokens ?? 0 });
 
     const vectors = [...response.data]
       .sort((a, b) => a.index - b.index)

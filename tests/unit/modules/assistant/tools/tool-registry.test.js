@@ -205,6 +205,7 @@ describe('createAssistantToolRegistry', () => {
     expect(registry.definitions.map((definition) => definition.name)).toEqual([
       'search_knowledge_base',
       'search_products',
+      'list_catalog',
       'check_availability',
       'create_order',
       'register_pending_question',

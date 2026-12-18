@@ -25,6 +25,7 @@
     "db:reset": "node --env-file-if-exists=.env scripts/db-reset.js",
     "kb:index": "node --env-file-if-exists=.env scripts/kb-index.js",
     "kb:eval": "node --env-file-if-exists=.env scripts/kb-eval.js",
+    "eval": "node --env-file-if-exists=.env scripts/eval.js",
     "chat": "node --env-file-if-exists=.env scripts/chat-cli.js",
     "env:check": "node --env-file-if-exists=.env scripts/env-check.js",
     "messenger:setup": "node --env-file-if-exists=.env scripts/messenger-setup.js",
