@@ -82,10 +82,11 @@ export function createLogCapture() {
 export function buildApiApp({
   env = {},
   api = createFakeApi(),
+  messenger,
   logger = pino({ level: 'silent' }),
   healthChecks = [],
   healthCheckTimeoutMs,
 } = {}) {
   const config = loadConfig({ ...BASE_ENV, ...env });
-  return createApp({ config, logger, healthChecks, healthCheckTimeoutMs, api });
+  return createApp({ config, logger, healthChecks, healthCheckTimeoutMs, api, messenger });
 }

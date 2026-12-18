@@ -1,6 +1,9 @@
 import { createHandleIncomingMessage } from './modules/assistant/application/handle-incoming-message.js';
 import { createRunAgent } from './modules/assistant/application/run-agent.js';
 import { createAssistantToolRegistry } from './modules/assistant/tools/index.js';
+import { createProcessMessengerEvent } from './modules/channels/messenger/application/process-messenger-event.js';
+import { createGraphApiClient } from './modules/channels/messenger/infrastructure/graph-api-client.js';
+import { createMessengerSendApi } from './modules/channels/messenger/infrastructure/messenger-send-api.js';
 import { createIndexProducts } from './modules/catalog/application/index-products.js';
 import { createSearchProducts } from './modules/catalog/application/search-products.js';
 import { createMysqlProductRepository } from './modules/catalog/infrastructure/mysql-product-repository.js';
@@ -19,6 +22,7 @@ import { createMysqlPendingQuestionRepository } from './modules/support/infrastr
 import { createOpenAIClientProvider } from './shared/ai/openai-client.js';
 import { createOpenAIEmbedder } from './shared/ai/openai-embedder.js';
 import { createOpenAILanguageModel } from './shared/ai/openai-language-model.js';
+import { createInProcessDispatcher } from './shared/concurrency/in-process-dispatcher.js';
 import { createKeyedQueue } from './shared/concurrency/keyed-queue.js';
 import { createMysqlPool, pingMysql } from './shared/db/mysql.js';
 import { withTransaction } from './shared/db/transaction.js';
@@ -134,6 +138,22 @@ export function buildContainer(config) {
     logger,
   });
 
+  // Graph API con el token de la página; falla al usarse si falta META_PAGE_ACCESS_TOKEN.
+  const graphApi = createGraphApiClient({
+    accessToken: config.messenger.pageAccessToken,
+    appSecret: config.messenger.appSecret,
+    ...config.messenger.graphApi,
+    logger,
+  });
+  const eventDispatcher = createInProcessDispatcher({ logger });
+
+  useCases.processMessengerEvent = createProcessMessengerEvent({
+    handleIncomingMessage: useCases.handleIncomingMessage,
+    sendApi: createMessengerSendApi({ graphApi }),
+    queue: createKeyedQueue(),
+    logger,
+  });
+
   const healthChecks = [
     { name: 'mysql', check: () => pingMysql(mysqlPool) },
     { name: 'qdrant', check: () => pingQdrant(qdrantClient) },
@@ -158,6 +178,8 @@ export function buildContainer(config) {
     toolRegistry,
     repositories,
     vectorIndexes,
+    graphApi,
+    eventDispatcher,
     useCases,
     healthChecks,
     close,

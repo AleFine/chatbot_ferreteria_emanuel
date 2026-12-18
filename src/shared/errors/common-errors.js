@@ -12,6 +12,12 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+export class ForbiddenError extends AppError {
+  constructor(message = 'Acceso denegado', options = {}) {
+    super(message, { code: 'FORBIDDEN', ...options, status: 403 });
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(message = 'Recurso no encontrado', options = {}) {
     super(message, { code: 'NOT_FOUND', ...options, status: 404 });

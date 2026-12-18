@@ -24,22 +24,36 @@ const BYTE_UNITS = { b: 1, kb: 1024, mb: 1024 * 1024 };
 const BYTE_SIZE_PATTERN = /^(\d{1,7})\s*(b|kb|mb)?$/;
 
 // Tamaño como '32kb', '1mb' o '2048' (bytes), convertido a bytes; entre 1 KB y 1 MB.
-const bodyLimitSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(BYTE_SIZE_PATTERN, 'Usa un tamaño como 32kb, 1mb o un número de bytes')
-  .default('32kb')
-  .transform((value) => {
-    const [, amount, unit = 'b'] = BYTE_SIZE_PATTERN.exec(value);
-    return Number(amount) * BYTE_UNITS[unit];
-  })
-  .pipe(
-    z
-      .number()
-      .min(BYTE_UNITS.kb, 'Debe ser de al menos 1kb')
-      .max(BYTE_UNITS.mb, 'Debe ser de como máximo 1mb'),
-  );
+function bodyLimitSchema(defaultValue) {
+  return z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(BYTE_SIZE_PATTERN, 'Usa un tamaño como 32kb, 1mb o un número de bytes')
+    .default(defaultValue)
+    .transform((value) => {
+      const [, amount, unit = 'b'] = BYTE_SIZE_PATTERN.exec(value);
+      return Number(amount) * BYTE_UNITS[unit];
+    })
+    .pipe(
+      z
+        .number()
+        .min(BYTE_UNITS.kb, 'Debe ser de al menos 1kb')
+        .max(BYTE_UNITS.mb, 'Debe ser de como máximo 1mb'),
+    );
+}
+
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+// Dominio sin esquema ni barra final; también acepta la URL completa.
+const domainSchema = optionalStringSchema
+  .transform((value) =>
+    value
+      ?.replace(/^https?:\/\//i, '')
+      .replace(/\/+$/, '')
+      .toLowerCase(),
+  )
+  .pipe(z.string().regex(DOMAIN_PATTERN, 'Usa un dominio como mi-app.ngrok-free.dev').optional());
 
 // Acepta booleano, número de saltos o lista de direcciones/subredes de confianza.
 const trustProxySchema = z
@@ -102,7 +116,22 @@ const envSchema = z.object({
   API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(86_400_000).default(60_000),
   API_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(100),
   CHAT_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(10),
-  API_BODY_LIMIT: bodyLimitSchema,
+  API_BODY_LIMIT: bodyLimitSchema('32kb'),
+  META_APP_ID: optionalStringSchema.pipe(
+    z.string().regex(/^\d+$/, 'Debe ser el identificador numérico de la app').optional(),
+  ),
+  META_APP_SECRET: optionalStringSchema,
+  META_PAGE_ACCESS_TOKEN: optionalStringSchema,
+  META_VERIFY_TOKEN: optionalStringSchema,
+  META_GRAPH_API_VERSION: z
+    .string()
+    .trim()
+    .regex(/^v\d+\.\d+$/, 'Usa una versión como v27.0')
+    .default('v27.0'),
+  META_GRAPH_API_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+  META_GRAPH_API_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  META_WEBHOOK_BODY_LIMIT: bodyLimitSchema('1mb'),
+  NGROK_DOMAIN: domainSchema,
 });
 
 // Describe cada problema por nombre de variable sin incluir su valor.
@@ -177,5 +206,18 @@ export function loadConfig(env = process.env) {
         chatMax: vars.CHAT_RATE_LIMIT_MAX,
       }),
     }),
+    messenger: Object.freeze({
+      appId: vars.META_APP_ID,
+      appSecret: vars.META_APP_SECRET,
+      pageAccessToken: vars.META_PAGE_ACCESS_TOKEN,
+      verifyToken: vars.META_VERIFY_TOKEN,
+      webhookBodyLimitBytes: vars.META_WEBHOOK_BODY_LIMIT,
+      graphApi: Object.freeze({
+        version: vars.META_GRAPH_API_VERSION,
+        timeoutMs: vars.META_GRAPH_API_TIMEOUT_MS,
+        maxRetries: vars.META_GRAPH_API_MAX_RETRIES,
+      }),
+    }),
+    tunnel: Object.freeze({ ngrokDomain: vars.NGROK_DOMAIN }),
   });
 }

@@ -58,7 +58,58 @@ describe('loadConfig', () => {
         bodyLimitBytes: 32 * 1024,
         rateLimit: { windowMs: 60_000, max: 100, chatMax: 10 },
       },
+      messenger: {
+        appId: undefined,
+        appSecret: undefined,
+        pageAccessToken: undefined,
+        verifyToken: undefined,
+        webhookBodyLimitBytes: 1024 * 1024,
+        graphApi: { version: 'v27.0', timeoutMs: 10_000, maxRetries: 2 },
+      },
+      tunnel: { ngrokDomain: undefined },
     });
+  });
+
+  it('convierte las variables de Messenger y del túnel', () => {
+    const config = loadConfig({
+      ...validEnv,
+      META_APP_ID: '1234567890',
+      META_APP_SECRET: 'app-secret-value',
+      META_PAGE_ACCESS_TOKEN: 'page-token-value',
+      META_VERIFY_TOKEN: 'verify-token-value',
+      META_GRAPH_API_VERSION: 'v26.0',
+      META_GRAPH_API_TIMEOUT_MS: '5000',
+      META_GRAPH_API_MAX_RETRIES: '0',
+      META_WEBHOOK_BODY_LIMIT: '256kb',
+      NGROK_DOMAIN: 'mi-app.ngrok-free.dev',
+    });
+
+    expect(config.messenger).toEqual({
+      appId: '1234567890',
+      appSecret: 'app-secret-value',
+      pageAccessToken: 'page-token-value',
+      verifyToken: 'verify-token-value',
+      webhookBodyLimitBytes: 256 * 1024,
+      graphApi: { version: 'v26.0', timeoutMs: 5000, maxRetries: 0 },
+    });
+    expect(config.tunnel).toEqual({ ngrokDomain: 'mi-app.ngrok-free.dev' });
+  });
+
+  it.each([
+    ['META_APP_ID', 'appId'],
+    ['META_APP_SECRET', 'appSecret'],
+    ['META_PAGE_ACCESS_TOKEN', 'pageAccessToken'],
+    ['META_VERIFY_TOKEN', 'verifyToken'],
+  ])('trata %s vacía como no definida', (name, key) => {
+    expect(loadConfig({ ...validEnv, [name]: '  ' }).messenger[key]).toBeUndefined();
+  });
+
+  it.each([
+    ['https://Mi-App.ngrok-free.dev/', 'mi-app.ngrok-free.dev'],
+    ['http://demo.ngrok.app', 'demo.ngrok.app'],
+    ['', undefined],
+  ])('normaliza NGROK_DOMAIN=%j', (value, expected) => {
+    expect(loadConfig({ ...validEnv, NGROK_DOMAIN: value }).tunnel.ngrokDomain).toBe(expected);
   });
 
   it('convierte las variables de la API REST', () => {
@@ -170,6 +221,14 @@ describe('loadConfig', () => {
     ['API_BODY_LIMIT', '512b'],
     ['API_BODY_LIMIT', '2mb'],
     ['API_BODY_LIMIT', '1gb'],
+    ['META_APP_ID', 'app-123'],
+    ['META_GRAPH_API_VERSION', '27.0'],
+    ['META_GRAPH_API_VERSION', 'v27'],
+    ['META_GRAPH_API_TIMEOUT_MS', '500'],
+    ['META_GRAPH_API_MAX_RETRIES', '6'],
+    ['META_WEBHOOK_BODY_LIMIT', '2mb'],
+    ['NGROK_DOMAIN', 'mi app.ngrok.dev'],
+    ['NGROK_DOMAIN', 'localhost'],
   ])('rechaza %s=%s', (name, value) => {
     expect(() => loadConfig({ ...validEnv, [name]: value })).toThrow(new RegExp(name));
   });
@@ -249,6 +308,9 @@ describe('loadConfig', () => {
     expect(Object.isFrozen(config.knowledgeBase.products)).toBe(true);
     expect(Object.isFrozen(config.api)).toBe(true);
     expect(Object.isFrozen(config.api.rateLimit)).toBe(true);
+    expect(Object.isFrozen(config.messenger)).toBe(true);
+    expect(Object.isFrozen(config.messenger.graphApi)).toBe(true);
+    expect(Object.isFrozen(config.tunnel)).toBe(true);
   });
 
   it('lista las variables faltantes', () => {
@@ -266,6 +328,8 @@ describe('loadConfig', () => {
       QDRANT_URL: 'ftp://host-secreto',
       OPENAI_API_KEY: 'openai-key-value',
       KB_FAQ_LIMIT: 'limite-secreto',
+      META_APP_SECRET: 'meta-secret-value',
+      META_GRAPH_API_VERSION: 'version-secreta',
     };
 
     let error;
@@ -280,7 +344,12 @@ describe('loadConfig', () => {
     expect(error.message).toMatch(/NODE_ENV/);
     expect(error.message).toMatch(/QDRANT_URL/);
     expect(error.message).toMatch(/KB_FAQ_LIMIT/);
-    expect(error.message).not.toMatch(/puerto-secreto|entorno-secreto|host-secreto|limite-secreto/);
-    expect(error.message).not.toMatch(/db-password-value|qdrant-key-value|openai-key-value/);
+    expect(error.message).toMatch(/META_GRAPH_API_VERSION/);
+    expect(error.message).not.toMatch(
+      /puerto-secreto|entorno-secreto|host-secreto|limite-secreto|version-secreta/,
+    );
+    expect(error.message).not.toMatch(
+      /db-password-value|qdrant-key-value|openai-key-value|meta-secret-value/,
+    );
   });
 });

@@ -1,12 +1,13 @@
 # Chatbot Ferretería Emanuel
 
-API de atención al cliente para la ferretería ficticia "Ferretería Emanuel". Construida con Express 5, MySQL, Qdrant y OpenAI, y pensada para integrarse con Facebook Messenger.
+API de atención al cliente para la ferretería ficticia "Ferretería Emanuel". Construida con Express 5, MySQL, Qdrant y OpenAI, y conectada a Facebook Messenger.
 
 ## Requisitos
 
 - Node.js 24 o superior (ver `.nvmrc`)
 - Docker con Docker Compose v2 o superior
 - OpenSSL (opcional, para generar claves)
+- ngrok v3 (opcional, para exponer el webhook de Messenger)
 
 ## Puesta en marcha
 
@@ -41,6 +42,9 @@ La API queda disponible en `http://localhost:3000`.
 | `npm run kb:index`         | Indexa las FAQ y los productos en Qdrant                 |
 | `npm run kb:eval`          | Mide la precisión de la búsqueda semántica               |
 | `npm run chat`             | Abre un chat local con el asistente                      |
+| `npm run env:check`        | Revisa las variables y la conexión con cada servicio     |
+| `npm run messenger:setup`  | Configura el botón Empezar de Messenger                  |
+| `npm run tunnel`           | Expone la API con el dominio estático de ngrok           |
 
 ## Base de datos
 
@@ -301,3 +305,61 @@ Los errores de la API y de las rutas inexistentes usan el mismo formato. `reques
 | 503    | `API_NOT_CONFIGURED` | `API_KEY` no está definida en el servidor             |
 
 Los logs de cada solicitud registran método, ruta, estado e identificador, nunca el cuerpo, la query string ni las cabeceras.
+
+## Messenger
+
+El bot atiende a los clientes por Facebook Messenger con el mismo `HandleIncomingMessage` que la API y el chat local, por el canal `messenger` y con el PSID (identificador de la persona en la página) como identificador del cliente.
+
+### Variables de Messenger
+
+| Variable                     | Por defecto | Descripción                                                                         |
+| ---------------------------- | ----------- | ----------------------------------------------------------------------------------- |
+| `META_APP_ID`                | (vacía)     | Identificador de la app; `env:check` lo usa para revisar la suscripción             |
+| `META_APP_SECRET`            | (vacía)     | App Secret: valida la firma de los webhooks y genera `appsecret_proof`              |
+| `META_PAGE_ACCESS_TOKEN`     | (vacía)     | Token de acceso de la página para la Send API                                       |
+| `META_VERIFY_TOKEN`          | (vacía)     | Token de verificación del webhook; el mismo valor va en el panel de Meta            |
+| `META_GRAPH_API_VERSION`     | `v27.0`     | Versión de la Graph API                                                             |
+| `META_GRAPH_API_TIMEOUT_MS`  | `10000`     | Tiempo máximo por solicitud a la Graph API                                          |
+| `META_GRAPH_API_MAX_RETRIES` | `2`         | Reintentos ante errores de red, respuestas 5xx y límites de tasa (0 a 5)            |
+| `META_WEBHOOK_BODY_LIMIT`    | `1mb`       | Tamaño máximo del cuerpo del webhook (`b`, `kb` o `mb`; de 1kb a 1mb)               |
+| `NGROK_DOMAIN`               | (vacía)     | Dominio dev estático de ngrok, sin `https://` (https://dashboard.ngrok.com/domains) |
+
+- Genera el token de verificación con `openssl rand -hex 24`.
+- Sin `META_VERIFY_TOKEN`, `GET /webhooks/messenger` responde `503 MESSENGER_NOT_CONFIGURED`; sin `META_APP_SECRET` o `META_PAGE_ACCESS_TOKEN`, lo mismo ocurre con `POST`. El resto de la aplicación sigue funcionando y al arrancar se registra un aviso con las variables que faltan.
+
+### Puesta en marcha
+
+```bash
+npm run env:check        # variables, MySQL, Qdrant, OpenAI y la página de Facebook
+npm run dev              # terminal 1
+npm run tunnel           # terminal 2: https://<NGROK_DOMAIN> → http://localhost:<PORT>
+npm run messenger:setup  # botón Empezar
+```
+
+En el panel de la app de Meta, dentro de la configuración de Messenger:
+
+1. Configura el webhook con la URL `https://<NGROK_DOMAIN>/webhooks/messenger` y, como token de verificación, el valor de `META_VERIFY_TOKEN`. El túnel y la API deben estar en marcha para que Meta lo verifique.
+2. Genera el token de acceso de la página y cópialo en `META_PAGE_ACCESS_TOKEN`; copia el App Secret (Configuración de la app > Básica) en `META_APP_SECRET`. Reinicia la API.
+3. Suscribe la página a los eventos `messages` y `messaging_postbacks`.
+
+### Scripts de Messenger
+
+- `npm run env:check` muestra ✔ o ✘ por cada variable requerida u opcional, sin imprimir sus valores, y comprueba MySQL, las colecciones indexadas en Qdrant, los modelos de OpenAI y, si hay token, la página (`GET /me`) y las apps suscritas a sus webhooks. Termina con código 1 si falta una variable requerida o falla un servicio.
+- `npm run messenger:setup` configura el botón Empezar (payload `GET_STARTED`). Solo envía lo que cambió, así que puede ejecutarse varias veces.
+- `npm run tunnel` ejecuta `ngrok http <PORT> --url https://<NGROK_DOMAIN>`. Requiere ngrok v3 con el authtoken registrado (`ngrok config add-authtoken <token>`).
+
+### Funcionamiento
+
+- `GET /webhooks/messenger` responde el `hub.challenge` en texto plano si `hub.mode` es `subscribe` y `hub.verify_token` coincide (comparación en tiempo constante); si no, `403`.
+- `POST /webhooks/messenger` lee el cuerpo crudo, solo en esta ruta, y valida `X-Hub-Signature-256`: `sha256=` seguido del HMAC-SHA256 del cuerpo con el App Secret. Si falta o no coincide responde `403 INVALID_SIGNATURE` y registra un aviso sin el cuerpo. Si es válida responde `200 EVENT_RECEIVED` de inmediato y procesa los eventos en segundo plano; un JSON que no es `object: "page"` recibe `404`.
+- Eventos: los textos y las respuestas rápidas se atienden como mensajes; el botón Empezar envía el saludo; otros postbacks se tratan como texto con su título; los adjuntos sin texto (imágenes, audios, stickers) reciben una respuesta fija sin consultar al modelo. Se ignoran los ecos, las confirmaciones de lectura y entrega, y los mensajes de la propia página.
+- Por cada evento se envía `mark_seen` y `typing_on`, luego cada respuesta en orden (las de más de 2000 caracteres se parten por párrafos, líneas o palabras) y al final `typing_off`. Un `mid` repetido no recibe respuesta. Si el asistente falla, la persona recibe una disculpa fija.
+- Los eventos de una misma persona se procesan de a uno y en orden. Al apagar, la API espera hasta 8 segundos a los que siguen en curso.
+- La Send API se usa con `POST /me/messages` y `messaging_type: RESPONSE`. El token viaja en la cabecera `Authorization: Bearer`, nunca en la URL, y cada solicitud incluye `appsecret_proof`. Solo se reintenta, con espera exponencial, ante errores de red, respuestas 5xx y límites de tasa. Los errores se traducen a códigos `MESSENGER_*` (por ejemplo `MESSENGER_AUTH_FAILED`, `MESSENGER_USER_UNAVAILABLE` o `MESSENGER_OUTSIDE_WINDOW`) con el código de Graph y el `fbtrace_id`. Los logs no incluyen el token ni el texto de los mensajes.
+
+### Limitaciones del modo desarrollo
+
+- Mientras la app no pase la revisión de Meta para `pages_messaging`, solo las cuentas con rol en la app (administrador, desarrollador o tester) pueden escribir al bot y recibir respuestas. Para agregar a otra persona, asígnale un rol en la sección Roles de la app.
+- El bot solo responde dentro de la ventana de 24 horas desde el último mensaje de la persona.
+- Los eventos se procesan en memoria: si el proceso termina de forma abrupta, se pierden los que estaban en curso, porque Meta ya recibió el `200` y no los reenvía.
+- El dominio de ngrok solo funciona mientras `npm run tunnel` está en ejecución.

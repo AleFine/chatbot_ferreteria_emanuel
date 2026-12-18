@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { createProductsRouter } from './modules/catalog/http/products.routes.js';
 import { createChatRouter } from './modules/channels/api/chat.routes.js';
+import { createMessengerWebhookRouter } from './modules/channels/messenger/http/messenger-webhook.routes.js';
 import { createConversationsRouter } from './modules/conversations/http/conversations.routes.js';
 import { createOrdersRouter } from './modules/orders/http/orders.routes.js';
 import { createPendingQuestionsRouter } from './modules/support/http/pending-questions.routes.js';
@@ -64,7 +65,17 @@ function createApiRouter({ settings, logger, api }) {
   return router;
 }
 
-export function createApp({ config, logger, healthChecks = [], healthCheckTimeoutMs, api }) {
+/**
+ * messenger: { processEvent, dispatcher } atiende en segundo plano los eventos del webhook.
+ */
+export function createApp({
+  config,
+  logger,
+  healthChecks = [],
+  healthCheckTimeoutMs,
+  api,
+  messenger = {},
+}) {
   const app = express();
 
   app.set('trust proxy', config.trustProxy);
@@ -83,6 +94,10 @@ export function createApp({ config, logger, healthChecks = [], healthCheckTimeou
 
   app.use('/health', createHealthRouter({ checks: healthChecks, timeoutMs: healthCheckTimeoutMs }));
   app.use('/api/v1', createApiRouter({ settings: config.api, logger, api }));
+  app.use(
+    '/webhooks/messenger',
+    createMessengerWebhookRouter({ settings: config.messenger, ...messenger }),
+  );
 
   app.use(notFound);
   app.use(createErrorHandler({ logger, exposeStack: config.exposeErrorStack }));
